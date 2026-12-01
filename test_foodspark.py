@@ -121,6 +121,27 @@ class FoodSparkRoutingTests(unittest.TestCase):
                 self.assertNotIn('100 Test Street', output.getvalue())
         self.browser.assert_not_called()
 
+    def test_missing_store_details_is_a_provider_error_not_an_empty_result(self):
+        cases = (
+            ({'response': {'results': []}, 'request_log': {'status': '200'}}, 'missing_store_details'),
+            ({'response': {'error': {'code': 401}}, 'request_log': {'status': '200'}}, 'upstream_status_401'),
+        )
+        for raw, expected_hint in cases:
+            with self.subTest(expected_hint=expected_hint), patch.dict(os.environ, {'FOODSPARK_API_KEY': 'synthetic-secret-key'}), \
+                    patch.object(foodspark, 'build_opener') as factory:
+                factory.return_value.open.return_value = io.BytesIO(json.dumps(raw).encode())
+                output = io.StringIO()
+                with redirect_stdout(output), self.assertRaises(ConnectorError) as failure:
+                    foodspark.search_live('63129', ['milk'], 'aldi', False, self.browser)
+                self.assertEqual(failure.exception.status, 'connector_error')
+                self.assertEqual(failure.exception.message, 'FoodSpark did not return store details for this search.')
+                event = json.loads(output.getvalue().strip())
+                self.assertEqual((event['event'], event['provider'], event['stage'], event['status']),
+                                 ('foodspark_response_rejected', 'xbyte_foodspark', 'store_details', expected_hint))
+                self.assertNotIn('synthetic-secret-key', output.getvalue())
+                self.assertNotIn('100 Test Street', output.getvalue())
+        self.browser.assert_not_called()
+
     def test_location_mismatch_never_falls_back_or_returns_an_offer(self):
         self.raw['response']['store_details']['Delivery Zip Code'] = '10001'
         with patch.dict(os.environ, {'FOODSPARK_API_KEY': 'synthetic-xbyte-key'}), \

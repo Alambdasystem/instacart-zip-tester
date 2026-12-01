@@ -62,7 +62,9 @@ class SearchService:
             started=time.monotonic()
             queue_budget=65 if coalesce and mode=='refresh' else 15
             if not self.lock.acquire(timeout=deadline.bounded_seconds(queue_budget)):raise ConnectorError('busy','Provider is occupied. Retry shortly.')
-            acquired=True;emit('browser_queue',provider=self.provider,duration_ms=round((time.monotonic()-started)*1000))
+            # This lock is shared by browser and FoodSpark fetches. Its provider
+            # namespace is a cache key, not evidence of the selected transport.
+            acquired=True;emit('search_queue',duration_ms=round((time.monotonic()-started)*1000))
         try:
             for q in list(missing):
                 if mode=='refresh' and not coalesce:continue

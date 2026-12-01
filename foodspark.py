@@ -19,6 +19,26 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def safe_response_hint(payload):
+    """Classify a vendor envelope without logging text, addresses, or credentials."""
+    response = payload.get('response') if isinstance(payload, dict) else None
+    response_error = response.get('error') if isinstance(response, dict) else None
+    for node in (response_error, response, payload.get('request_log'), payload):
+        if not isinstance(node, dict):
+            continue
+        for field in ('status', 'status_code', 'statusCode', 'code', 'error_code'):
+            value = node.get(field)
+            if type(value) is int and 300 <= value <= 599:
+                return f'upstream_status_{value}'
+            if isinstance(value, str) and re.fullmatch(r'[3-5][0-9]{2}', value.strip()):
+                return f'upstream_status_{value.strip()}'
+        if node.get('success') is False or str(node.get('status', '')).lower() in ('error', 'failed', 'failure'):
+            return 'upstream_failure_envelope'
+        if node.get('error') or node.get('errors'):
+            return 'upstream_error_field'
+    return 'missing_store_details'
+
+
 def search_live(zip_code, queries, retailer, allow, browser_search):
     key = os.getenv('FOODSPARK_API_KEY', '').strip()
     location = current_location(zip_code)
@@ -72,6 +92,10 @@ def search_live(zip_code, queries, retailer, allow, browser_search):
             stage = 'response_envelope'
             result = payload['response']
             stage = 'store_details'
+            if not isinstance(result, dict) or not isinstance(result.get('store_details'), dict):
+                emit('foodspark_response_rejected', provider='xbyte_foodspark', stage=stage,
+                     status=safe_response_hint(payload), http_status=upstream_http_status)
+                raise ConnectorError('connector_error', 'FoodSpark did not return store details for this search.')
             store = result['store_details']
             stage = 'product_results'
             rows = result['results']
