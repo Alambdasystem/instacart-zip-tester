@@ -11,6 +11,7 @@ import deadline
 from connector import ConnectorError
 from location_context import current_location
 from provider_session import request_context_id
+from telemetry import emit
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -54,23 +55,39 @@ def search_live(zip_code, queries, retailer, allow, browser_search):
             'api_key': key,
         }
         request = Request('https://foodsparkfastapiframework.xbyte.io/search?' + urlencode(params))
+        stage = 'upstream_request'
+        upstream_http_status = None
         try:
             with build_opener(NoRedirect()).open(request, timeout=deadline.bounded_seconds(30)) as response:
+                status = getattr(response, 'status', None)
+                if type(status) is int and 100 <= status <= 599:
+                    upstream_http_status = status
+                stage = 'response_read'
                 raw = response.read(1_000_001)
+            stage = 'response_size'
             if len(raw) > 1_000_000:
                 raise ValueError('Oversized response')
+            stage = 'json_decode'
             payload = json.loads(raw)
+            stage = 'response_envelope'
             result = payload['response']
+            stage = 'store_details'
             store = result['store_details']
+            stage = 'product_results'
             rows = result['results']
+            stage = 'request_log_status'
             if not isinstance(rows, list) or str(payload['request_log']['status']) != '200':
                 raise ValueError('Unexpected provider result')
         except HTTPError as error:
+            emit('foodspark_failure', provider='xbyte_foodspark', stage='upstream_http', http_status=error.code)
             code = 'provider_quota' if error.code in (402, 429) else 'connector_error'
             raise ConnectorError(code, f'FoodSpark returned HTTP {error.code}.') from None
         except TimeoutError:
+            emit('foodspark_failure', provider='xbyte_foodspark', stage=stage, error_type='TimeoutError')
             raise ConnectorError('provider_timeout', 'FoodSpark search timed out.') from None
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            emit('foodspark_failure', provider='xbyte_foodspark', stage=stage,
+                 error_type=type(error).__name__, http_status=upstream_http_status)
             raise ConnectorError('connector_error', 'FoodSpark did not return a valid search result.') from None
 
         mismatches = []

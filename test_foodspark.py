@@ -1,5 +1,6 @@
 """Provider routing compatibility and provenance; all supplier responses are mocked."""
 from copy import deepcopy
+from contextlib import redirect_stdout
 import io
 import json
 import os
@@ -98,6 +99,26 @@ class FoodSparkRoutingTests(unittest.TestCase):
                 with self.assertRaises(ConnectorError) as error:
                     foodspark.search_live('63129', ['milk'], 'aldi', False, self.browser)
                 self.assertEqual(error.exception.status, expected)
+        self.browser.assert_not_called()
+
+    def test_failures_log_only_provider_stage_and_safe_error_class(self):
+        cases = (
+            (b'not json', 'json_decode', 'JSONDecodeError'),
+            (b'{"request_log":{"status":"200"}}', 'response_envelope', 'KeyError'),
+        )
+        for raw, stage, error_type in cases:
+            with self.subTest(stage=stage), patch.dict(os.environ, {'FOODSPARK_API_KEY': 'synthetic-secret-key'}), \
+                    patch.object(foodspark, 'build_opener') as factory:
+                factory.return_value.open.return_value = io.BytesIO(raw)
+                output = io.StringIO()
+                with redirect_stdout(output), self.assertRaises(ConnectorError) as failure:
+                    foodspark.search_live('63129', ['milk'], 'aldi', False, self.browser)
+                self.assertEqual(failure.exception.status, 'connector_error')
+                event = json.loads(output.getvalue().strip())
+                self.assertEqual((event['event'], event['provider'], event['stage'], event['error_type']),
+                                 ('foodspark_failure', 'xbyte_foodspark', stage, error_type))
+                self.assertNotIn('synthetic-secret-key', output.getvalue())
+                self.assertNotIn('100 Test Street', output.getvalue())
         self.browser.assert_not_called()
 
     def test_location_mismatch_never_falls_back_or_returns_an_offer(self):

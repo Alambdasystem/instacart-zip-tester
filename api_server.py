@@ -313,14 +313,16 @@ class Handler(BaseHTTPRequestHandler):
                 RESULTS[sid]={'created':time.time(),'expires':time.time()+meta['expires_in'],'payload':payload,'request_location':current_location(z)}
                 return self.send(200,payload)
             except ConnectorError as e:
-                emit('search_failed',provider='instacart',status=e.status)
+                # The selected fetch can be FoodSpark or the browser. The adapter emits
+                # its own provider-specific event; do not mislabel every failure Instacart.
+                emit('search_failed',status=e.status)
                 code=429 if e.status in ('busy','rate_limited') else 422 if e.status in ('location_required','location_unsupported') else 409 if e.status=='cancelled' else 502
                 return self.send(code,{'status':e.status,'error':e.status,'message':e.message,'items':[],'location':{'requested_zip':z,'verified':False}})
             except deadline.DeadlineExceeded:
-                emit('search_failed',provider='instacart',status='provider_timeout')
+                emit('search_failed',status='provider_timeout')
                 return self.send(502,{'status':'provider_timeout','error':'provider_timeout','message':'Search reached the request time limit.','items':[],'location':{'requested_zip':z,'verified':False}})
             except Exception as e:
-                emit('search_failed',provider='instacart',error_type=type(e).__name__)
+                emit('search_failed',error_type=type(e).__name__)
                 return self.send(502,{'status':'connector_error','message':'The browser connector failed. No product results were substituted.','items':[]})
         except cancellation.CancelledError:return self.send(409,{'status':'cancelled','message':'Search cancelled.'})
         except deadline.DeadlineExceeded:return self.send(502,{'status':'provider_timeout','error':'provider_timeout','message':'Request reached its time limit.'})
