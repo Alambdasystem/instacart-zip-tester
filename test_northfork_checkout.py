@@ -26,6 +26,21 @@ class FakeNorthfork:
 
 
 class NorthforkCheckoutTests(unittest.TestCase):
+    def test_direct_stores_with_null_retailer_keys_remain_selectable(self):
+        for provider in ('walmart', 'target'):
+            with self.subTest(provider=provider):
+                client = FakeNorthfork(retailer=None, provider=provider, name='Local branch')
+                checkout = CheckoutSessions(client_factory=lambda: client)
+                stores = checkout.discover_stores('63129')['stores']
+                self.assertEqual(len(stores), 1)
+                self.assertEqual(stores[0]['retailer_key'], provider)
+                search = {'location': {'requested_zip': '63129'}, 'items': [
+                    {'id': 'milk', 'name': 'Milk', 'retailer': provider,
+                     'source_provider': 'xbyte_foodspark'}]}
+                result = checkout.resolve(search, {'store_id': client.store_id,
+                    'store_provider': provider, 'lines': [{'item_id': 'milk'}]})
+                self.assertEqual(result['status'], 'products_resolved')
+
     def setUp(self):
         self.client = FakeNorthfork()
         self.checkout = CheckoutSessions(client_factory=lambda: self.client)

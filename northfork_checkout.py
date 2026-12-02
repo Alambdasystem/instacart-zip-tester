@@ -145,6 +145,16 @@ def safe_store(store, zip_code):
     return result
 
 
+def normalize_store(store):
+    """Direct retailers identify their chain through provider, even without a key."""
+    if not isinstance(store, dict):
+        return store
+    provider = str(store.get('provider') or '').strip().casefold()
+    if provider in DIRECT_NORTHFORK_ONLY_RETAILERS and not str(store.get('retailer_key') or '').strip():
+        return {**store, 'retailer_key': provider}
+    return store
+
+
 def retailer_handoff_url(value):
     if not isinstance(value, str) or len(value) > 4096:
         return False
@@ -181,7 +191,8 @@ class CheckoutSessions:
         if not isinstance(data, list):
             raise CheckoutError('invalid_provider_response', 'Northfork did not return a store list.', 502)
         stores, excluded_instacart_direct_only = [], 0
-        for store in data:
+        for raw_store in data:
+            store = normalize_store(raw_store)
             if (isinstance(store, dict) and self._text(store.get('provider'))
                     and str(store.get('identifier', '')).strip()
                     and self._text(store.get('name'))
@@ -241,7 +252,7 @@ class CheckoutSessions:
         store_rows = store_payload.get('data')
         if not isinstance(store_rows, list):
             raise CheckoutError('invalid_provider_response', 'Northfork did not return a store list.', 502)
-        matching = [s for s in store_rows if isinstance(s, dict)
+        matching = [s for s in map(normalize_store, store_rows) if isinstance(s, dict)
                     and not (self._text(s.get('provider')).casefold() == 'instacart'
                              and self._direct_northfork_only(s.get('retailer_key'), s.get('name')))
                     and self._text(s.get('provider')).casefold() == store_provider.casefold()
