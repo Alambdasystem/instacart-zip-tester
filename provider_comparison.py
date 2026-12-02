@@ -8,7 +8,6 @@ from concurrent.futures import ThreadPoolExecutor
 from connector import ConnectorError, matches_query
 from deadline import check, DeadlineExceeded
 from provider_registry import CAPABILITIES, COMPARISON_PROVIDERS, RETIRED_PROVIDERS, routing_status, source_provider
-from provider_session import status as session_status
 from search_service import SearchService
 from telemetry import emit
 
@@ -38,9 +37,9 @@ class Comparison:
 
     def status(self):
         with self.catalog.db() as db:
-            rows = db.execute("SELECT at,provider,zip,outcome,http_status,item_count,cache_hit FROM provider_activity WHERE provider='instacart' ORDER BY at DESC LIMIT 50").fetchall()
+            rows = db.execute("SELECT at,provider,zip,outcome,http_status,item_count,cache_hit FROM provider_activity WHERE provider IN ('xbyte','northfork') ORDER BY at DESC LIMIT 50").fetchall()
         return {
-            'instacart_session': session_status(), 'capabilities': CAPABILITIES,
+            'capabilities': CAPABILITIES,
             'routing': routing_status(), 'comparison_providers': list(COMPARISON_PROVIDERS),
             'retired_providers': sorted(RETIRED_PROVIDERS),
             'storage': {'engine': 'sqlite', 'persistent_mount_configured': bool(os.getenv('RENDER_DISK_MOUNT_PATH'))},

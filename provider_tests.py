@@ -20,9 +20,9 @@ from provider_test_adapters import ProviderReadError, fetch_provider
 from provider_test_normalize import normalize
 
 PROVIDERS = {
-    'xbyte_foodspark': {'name': 'X-Byte / FoodSpark', 'key': 'FOODSPARK_API_KEY',
-                       'limit': 'XBYTE_TEST_READ_LIMIT', 'live_search_supported': True,
-                       'requirements': ['Retailer slug', 'Full street address', 'ZIP code']},
+    'xbyte_foodspark': {'name': 'X-Byte DL295', 'key': 'XBYTE_API_KEY',
+                       'limit': 'XBYTE_TEST_READ_LIMIT', 'live_search_supported': False,
+                       'requirements': ['Retailer slug', 'ZIP code', 'bounded product-feed pages']},
     'northfork': {'name': 'Northfork', 'key': 'NORTHFORK_API_KEY',
                   'limit': 'NORTHFORK_TEST_READ_LIMIT', 'live_search_supported': True,
                   'requirements': ['ZIP code', 'Exact retailer or discovered store', 'Ingredient list']},
@@ -193,7 +193,11 @@ class ProviderTests:
                      'not_configured' if not configured else
                      'budget_unavailable' if not storage else
                      'read_budget_exhausted' if used >= limit else 'live_ready')
-            providers.append({'id': provider, 'name': info['name'], 'configured': configured,
+            public_id = 'xbyte' if provider == 'xbyte_foodspark' else provider
+            if provider == 'xbyte_foodspark':
+                configured = bool(os.getenv('XBYTE_API_KEY') or os.getenv('XBYTE_GROCERY_API_KEY'))
+                state = 'fixture_only'
+            providers.append({'id': public_id, 'name': info['name'], 'configured': configured,
                               'live_search_supported': info['live_search_supported'], 'status': state,
                               'budget_limit': limit, 'budget_used': used, 'requirements': info['requirements']})
         return {'enabled': True, 'live_tests_enabled': enabled and token_configured,

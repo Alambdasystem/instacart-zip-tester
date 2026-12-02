@@ -42,36 +42,33 @@ class StoreSelectionTests(unittest.TestCase):
                 'currency_code': 'USD', 'in_stock': True, 'unit_of_order': 'pce',
                 'size': 128, 'unit_of_size': 'fl oz', 'quantity': 1}]}]}}
 
+    def test_product_search_requires_a_discovered_store_selection(self):
+        with self.assertRaisesRegex(ValueError, 'selected_store_id'):
+            api.validate({'zip': '63129', 'query': 'milk'})
+
     def test_union_preserves_sources_branches_and_routing(self):
-        result = self.stores.discover('63129')
-        self.assertEqual(len(result['stores']), 4)
-        self.assertEqual(result['total_count'], len(result['stores']))
-        self.assertEqual(result['requested_zip'], '63129')
-        self.assertTrue(result['retrieved_at'].endswith('Z'))
-        self.assertEqual(result['counts_by_source'], {'xbyte_foodspark': 1, 'northfork': 3})
-        self.assertEqual(result['counts_by_source_kind'], {'vendor_directory': 1, 'live': 3})
-        self.assertEqual({s['source_provider'] for s in result['stores']}, {'northfork', 'xbyte_foodspark'})
+        live_xbyte = [{'identifier': '118', 'name': 'Schnucks Telegraph',
+            'retailer_key': 'schnucks', 'zip': '63129', 'address': '5519 Oakville Shopping Ctr',
+            'selection_id': 'xbyte:schnucks:118', 'provider': 'xbyte',
+            'source_provider': 'xbyte', 'source_kind': 'live_feed',
+            'product_provider': 'xbyte', 'checkout_provider': 'northfork',
+            'requested_zip': '63129', 'store_branch_verified': True}]
+        with patch('store_selection.discover_stores', return_value=(live_xbyte, False, 1, False)):
+            result = self.stores.discover('63129')
+        self.assertEqual(len(result['stores']), 3)
+        self.assertEqual({s['source_provider'] for s in result['stores']}, {'northfork', 'xbyte'})
         for store in result['stores']:
-            expected = 'northfork' if store['retailer_key'] in ('walmart', 'target') else 'xbyte_foodspark'
+            expected = 'northfork' if store['retailer_key'] in ('walmart', 'target') else 'xbyte'
             self.assertEqual(store['product_provider'], expected)
             self.assertEqual(store['checkout_provider'], 'northfork')
-            self.assertEqual(store['requested_zip'], '63129')
-            self.assertEqual(store['physical_branch_zip'], store['zip'])
-        xbyte_store = next(s for s in result['stores'] if s['source_kind'] == 'vendor_directory')
-        self.assertTrue(xbyte_store['search_requirements']['full_address_required'])
-        self.assertEqual(xbyte_store['search_requirements']['missing_fields'], [
-            'location.address.line1', 'location.address.city', 'location.address.region'])
-        northfork_store = next(s for s in result['stores'] if s['retailer_key'] == 'target')
-        self.assertFalse(northfork_store['search_requirements']['full_address_required'])
-        self.assertEqual(northfork_store['search_requirements']['missing_fields'], [])
         self.assertEqual(self.stores.discover('63129')['cache']['hit'], True)
         self.client.stores.assert_called_once_with('63129')
 
     def test_directory_zip_partition_and_partial_failure(self):
         self.client.stores.side_effect = CheckoutError('provider_timeout', 'Timeout')
         result = self.stores.discover('63129')
-        self.assertEqual((result['status'], len(result['stores'])), ('partial', 1))
-        self.assertEqual(result['provider_errors'][0]['code'], 'provider_timeout')
+        self.assertEqual((result['status'], len(result['stores'])), ('partial', 0))
+        self.assertEqual(result['provider_errors'][0]['code'], 'not_configured')
         self.assertEqual(self.stores.discover('63110')['stores'], [])
 
     def test_northfork_route_converts_cents_and_preserves_store(self):
@@ -80,7 +77,7 @@ class StoreSelectionTests(unittest.TestCase):
                 set_location(normalize_location({'zip': '63129', 'selected_store_id': f'northfork:{retailer}:{store_id}'}))
                 self.client.resolve.return_value = self.resolve_response(retailer, store_id)
                 xbyte, browser = Mock(), Mock()
-                result = self.stores.search('63129', ['milk'], retailer, False, xbyte, browser)
+                result = self.stores.search('63129', ['milk'], retailer, False, xbyte)
                 item = result['items'][0]
                 self.assertEqual(item['price'], 3.99)
                 self.assertEqual(item['source_provider'], 'northfork')
@@ -89,20 +86,22 @@ class StoreSelectionTests(unittest.TestCase):
                 xbyte.assert_not_called()
                 browser.assert_not_called()
 
-    def test_other_store_uses_xbyte_and_requires_delivery_address(self):
-        request = {'zip': '63129', 'selected_store_id': 'xbyte_foodspark:schnucks:118'}
+    def test_other_store_uses_xbyte_without_street_address(self):
+        request = {'zip': '63129', 'selected_store_id': 'xbyte:schnucks:118'}
         set_location(normalize_location(request))
         xbyte, browser = Mock(), Mock()
-        with self.assertRaises(ConnectorError):
-            self.stores.search('63129', ['milk'], 'schnucks', False, xbyte, browser)
-        xbyte.assert_not_called()
-        request['location'] = {'postal_code': '63129', 'address': {
-            'line1': '100 Test Street', 'city': 'Test City', 'region': 'MO'}}
-        set_location(normalize_location(request))
+        self.client.stores.return_value = {'data': []}
         xbyte.return_value = {'items': [], 'location': {'verified': False}}
-        with patch.dict(os.environ, {'FOODSPARK_API_KEY': 'synthetic'}):
-            result = self.stores.search('63129', ['milk'], 'schnucks', False, xbyte, browser)
-        xbyte.assert_called_once_with('63129', ['milk'], 'schnucks', False, browser)
+        with patch('store_selection.xbyte_api_key', return_value='synthetic'), \
+             patch('store_selection.discover_stores', return_value=([{
+                'identifier': '118', 'name': 'Schnucks Telegraph', 'retailer_key': 'schnucks',
+                'zip': '63129', 'address': '5519 Oakville Shopping Ctr',
+                'selection_id': 'xbyte:schnucks:118', 'provider': 'xbyte',
+                'source_provider': 'xbyte', 'source_kind': 'live_feed',
+                'product_provider': 'xbyte', 'checkout_provider': 'northfork',
+                'requested_zip': '63129', 'store_branch_verified': True}], False, 1, False)):
+            result = self.stores.search('63129', ['milk'], 'schnucks', False, xbyte)
+        xbyte.assert_called_once_with('63129', ['milk'], 'schnucks', False)
         self.client.resolve.assert_not_called()
         self.assertEqual(result['selected_store']['identifier'], '118')
 
@@ -112,10 +111,10 @@ class StoreSelectionTests(unittest.TestCase):
         self.assertNotEqual(context_id(a), context_id(b))
 
     def test_unknown_branch_is_rejected_before_product_search(self):
-        set_location(normalize_location({'zip': '63110', 'selected_store_id': 'xbyte_foodspark:schnucks:118'}))
+        set_location(normalize_location({'zip': '63110', 'selected_store_id': 'xbyte:schnucks:118'}))
         xbyte = Mock()
         with self.assertRaises(ConnectorError) as error:
-            self.stores.search('63110', ['milk'], 'schnucks', False, xbyte, Mock())
+            self.stores.search('63110', ['milk'], 'schnucks', False, xbyte)
         self.assertEqual(error.exception.status, 'store_not_found')
         xbyte.assert_not_called()
         self.client.resolve.assert_not_called()
@@ -125,7 +124,7 @@ class StoreSelectionTests(unittest.TestCase):
         self.client.resolve.side_effect = CheckoutError('provider_timeout', 'Timeout')
         xbyte, browser = Mock(), Mock()
         with self.assertRaises(ConnectorError) as error:
-            self.stores.search('63129', ['milk'], 'target', False, xbyte, browser)
+            self.stores.search('63129', ['milk'], 'target', False, xbyte)
         self.assertEqual(error.exception.status, 'provider_timeout')
         xbyte.assert_not_called()
         browser.assert_not_called()
@@ -133,7 +132,7 @@ class StoreSelectionTests(unittest.TestCase):
     def test_northfork_products_checkout_preserves_exact_sku_and_branch(self):
         set_location(normalize_location({'zip': '63129', 'selected_store_id': 'northfork:target:1509'}))
         self.client.resolve.return_value = self.resolve_response()
-        result = self.stores.search('63129', ['milk'], 'target', False, Mock(), Mock())
+        result = self.stores.search('63129', ['milk'], 'target', False, Mock())
         self.client.resolve.reset_mock()
         self.client.push.return_value = {'handoff_status': 302, 'location': 'https://www.target.com/cart'}
         checkout = CheckoutSessions(lambda: self.client)
@@ -153,7 +152,7 @@ class StoreSelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             catalog = Catalog(folder + '/catalog.sqlite')
             cache = SearchCache(independent_expiry=True).attach(catalog, 'instacart')
-            fetch = lambda *a: self.stores.search(*a, Mock(), Mock())
+            fetch = lambda *a: self.stores.search(*a, Mock())
             search = SearchService(catalog, cache, threading.Lock(), fetch)
             self.client.resolve.return_value = self.resolve_response()
             self.client.push.return_value = {'handoff_status': 302, 'location': 'https://www.target.com/cart'}
@@ -178,9 +177,9 @@ class StoreSelectionTests(unittest.TestCase):
             try:
                 with patch.multiple(api, STORES=self.stores, SEARCH=search, RESULTS=ResultStore(),
                                     INGESTOR=None, CHECKOUTS=CheckoutSessions(lambda: self.client)), \
-                        patch.dict(os.environ, {'CONNECTOR_ENABLED': 'true'}):
+                        patch.dict(os.environ, {}, clear=True):
                     api.RATE.clear()
-                    self.assertEqual(len(call('/api/v1/stores?zip=63129')[1]['stores']), 4)
+                    self.assertEqual(len(call('/api/v1/stores?zip=63129')[1]['stores']), 2)
                     request = {'zip': '63129', 'query': 'milk', 'selected_store_id': 'northfork:target:1509'}
                     code, found = call('/api/v1/search', request)
                     self.assertEqual(code, 200)

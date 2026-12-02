@@ -17,7 +17,7 @@ def merge_parts(parts,hit_queries,fetched_queries):
     for r in retailers.values():r['products_returned']=sum(i.get('retailer')==r['id'] for i in products.values())
     meta={'hit':not fetched_queries,'partial_hit':bool(hit_queries and fetched_queries),'hit_queries':hit_queries,'fetched_queries':fetched_queries,'age_seconds':max(m['age_seconds'] for m in metas),'expires_in':min(m['expires_in'] for m in metas),'ttl_seconds':300,'sources':sorted({m.get('source','memory_cache' if m.get('hit') else 'live') for m in metas})}
     selection = {'selected_store': payloads[0]['selected_store']} if payloads[0].get('selected_store') else {}
-    return {**selection,'items':list(products.values()),'source_providers':sorted({i['source_provider'] for i in products.values()}),'location':location,'warnings':list(dict.fromkeys(w for p in payloads for w in p.get('warnings',[]))),'retrieved_at':min(p.get('retrieved_at','') for p in payloads),'retailers':list(retailers.values()),'diagnostics':[d for p in payloads for d in p.get('diagnostics',[])], 'coverage_complete':False,'partial_errors':[e for p in payloads for e in p.get('partial_errors',[])]},meta
+    return {**selection,'items':list(products.values()),'source_providers':sorted({i['source_provider'] for i in products.values()}),'location':location,'warnings':list(dict.fromkeys(w for p in payloads for w in p.get('warnings',[]))),'retrieved_at':min(p.get('retrieved_at','') for p in payloads),'retailers':list(retailers.values()),'diagnostics':[d for p in payloads for d in p.get('diagnostics',[])], 'coverage_complete':all(p.get('coverage_complete',True) for p in payloads),'partial_errors':[e for p in payloads for e in p.get('partial_errors',[])]},meta
 
 class SearchService:
     def __init__(self,catalog,cache,lock,fetch,provider='instacart'):
@@ -28,6 +28,19 @@ class SearchService:
         initial={q:self.cache.get(self.cache.key(z,[q],store,allow)) for q in queries} if mode=='refresh' and coalesce else {}
         def compatible(payload):
             ctx=payload.get('location',{}).get('context_id')
+            if self.provider == 'selected_store':
+                if ctx and ctx != request_context_id(current_location(z)):
+                    return False
+                selected_store_id = current_location(z).get('selected_store_id')
+                items = payload.get('items', [])
+                # Old browser/FoodSpark snapshots cannot be presented as current
+                # selected-store offers, even if they share the old cache namespace.
+                return bool(items) and all(
+                    item.get('source_provider') in ('xbyte', 'northfork')
+                    and item.get('source') != 'foodspark'
+                    and item.get('selected_store_id') == selected_store_id
+                    for item in items
+                )
             return self.provider!='instacart' or not ctx or ctx==request_context_id(current_location(z))
         def finish():
             parts=[];covered=set()

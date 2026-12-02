@@ -38,10 +38,6 @@ def compare(store, body, now=None):
         except SavingsError as error:
             checks.append({'reference': ref, 'comparable': False, 'reason': error.code, 'message': str(error)})
     return {'status': 'offers_compared', 'quantity': quantity, 'offers': rows, 'comparisons': checks,
-            'coverage': {'offers_received': len(rows), 'pairs_checked': len(checks),
-                         'eligible_pairs': sum(1 for check in checks if check['comparable']),
-                         'ineligible_pairs': sum(1 for check in checks if not check['comparable']),
-                         'missing_store_offers_included': False},
             'scope': 'Observed merchandise prices. Displayed subtotals do not establish equivalent products or delivery eligibility. Taxes and fees excluded.'}
 
 
@@ -61,16 +57,7 @@ def squeeze(store, body, now=None):
         best = min(options, key=lambda x: x['subtotal']) if options else baseline
         saving = Decimal(str(baseline['subtotal'])) - Decimal(str(best['subtotal']))
         total += saving
-        current_item = baseline['item']
-        recommended_item = best['item']
-        differences = [field for field in ('name', 'brand', 'size', 'price_basis', 'price_unit', 'currency')
-                       if current_item.get(field) != recommended_item.get(field)]
-        output.append({'line_id': line['line_id'], 'quantity': line['quantity'],
-                       'current': baseline['reference'], 'recommended': best['reference'],
-                       'current_product': current_item, 'recommended_product': recommended_item,
-                       'product_differences': differences,
-                       'substitution_requires_approval': best['reference'] != baseline['reference'],
-                       'savings_eligibility': 'verified_equivalent' if options else 'no_verified_savings',
+        output.append({'line_id': line['line_id'], 'current': baseline['reference'], 'recommended': best['reference'],
                        'savings': float(saving), 'status': 'swap_available' if options else 'no_verified_swap',
                        'comparisons': result['comparisons']})
     return {'status': 'recommendations_ready', 'lines': output, 'verified_savings': float(total),

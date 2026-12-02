@@ -22,15 +22,12 @@ REQUEST_TIMEOUT_SECONDS = 30.0
 TOTAL_TIMEOUT_SECONDS = 60.0
 MAX_RESPONSE_BYTES = 1_000_000
 _BASES = {
-    'xbyte_foodspark': 'https://foodsparkfastapiframework.xbyte.io',
     'northfork': 'https://api.northfork.se',
 }
 _PATHS = {
-    'xbyte_foodspark': {'/search'},
     'northfork': {'/api/stores', '/api/smart-cart/ingredients/resolve'},
 }
 _KEY_NAMES = {
-    'xbyte_foodspark': 'FOODSPARK_API_KEY',
     'northfork': 'NORTHFORK_API_KEY',
 }
 _PRIVATE_FIELDS = {
@@ -214,10 +211,7 @@ class _Transport:
         url = _BASES[self.provider] + path
         query = dict(params or {})
         headers = {'Accept': 'application/json'}
-        if self.provider == 'xbyte_foodspark':
-            query['api_key'] = self.key
-        else:
-            headers['X-Custom-Auth'] = self.key
+        headers['X-Custom-Auth'] = self.key
         if query:
             url += '?' + urlencode(query)
         parsed = urlsplit(url)
@@ -264,57 +258,6 @@ def _safe_store(store, fields, zip_code, transport):
     result = {key: store[key] for key in fields if key in store}
     result['requested_zip'] = zip_code
     return _sanitize(result, transport.secrets)
-
-
-def _fetch_xbyte(request, transport):
-    retailer = request.get('retailer')
-    if not isinstance(retailer, str) or not retailer.strip():
-        raise ProviderReadError('retailer_required', 'FoodSpark requires an exact retailer slug.', 422)
-    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', retailer):
-        raise ProviderReadError('invalid_retailer', 'FoodSpark requires a valid lowercase retailer slug.', 422)
-    location = request.get('location') or {}
-    address = location.get('address') if isinstance(location, dict) else None
-    required = ('line1', 'city', 'region')
-    if not isinstance(address, dict) or any(not isinstance(address.get(k), str) or not address[k].strip() for k in required):
-        raise ProviderReadError('location_required', 'FoodSpark requires a full street address, city, region, and ZIP.', 422)
-    zip_code = request['zip']
-    if location.get('postal_code', zip_code) != zip_code:
-        raise ProviderReadError('location_mismatch', 'Requested ZIP and address context do not agree.', 422)
-    parts = [address['line1'].strip()]
-    if address.get('line2'):
-        parts.append(address['line2'].strip())
-    parts.extend((address['city'].strip(), address['region'].strip() + ' ' + zip_code))
-    full_address = ', '.join(parts)
-    street_address = ', '.join(parts[:-2])
-    expected_addresses = {_normalized(street_address), _normalized(full_address)}
-    results, selected_store, store_identity = [], None, None
-    for query in request['queries']:
-        payload = transport.request('/search', {
-            'country': 'usa', 'platform': 'web', 'domain': 'instacart',
-            'endpoint_type': 'dl295_search_by_addr_brand_slug_and_keyword',
-            'brand_slug': retailer, 'search_term': query,
-            'zipcode': zip_code, 'address': full_address,
-        })
-        response = payload.get('response')
-        if not isinstance(response, dict) or not isinstance(response.get('store_details'), dict) or not isinstance(response.get('results'), list):
-            raise ProviderReadError('invalid_response', 'FoodSpark did not return store details and a product list.', 502)
-        store = response['store_details']
-        if (_normalized(store.get('Store Slug')) != _normalized(retailer)
-                or str(store.get('Delivery Zip Code', '')) != zip_code
-                or _normalized(store.get('Delivery Address')) not in expected_addresses):
-            raise ProviderReadError('location_mismatch', 'FoodSpark did not confirm the requested retailer, street address, and ZIP.', 502)
-        identity = tuple(store.get(key) for key in ('Store Slug', 'Store Location ID', 'Shop ID', 'Zone ID'))
-        if store_identity is not None and identity != store_identity:
-            raise ProviderReadError('location_mismatch', 'FoodSpark returned different store contexts for the requested queries.', 502)
-        if any(not isinstance(row, dict) for row in response['results']):
-            raise ProviderReadError('invalid_response', 'FoodSpark returned an invalid product list.', 502)
-        for row in response['results']:
-            if row.get('error') or row.get('errors'):
-                raise _upstream_error()
-        store_identity = identity
-        selected_store = _safe_store(store, _XBYTE_STORE_FIELDS, zip_code, transport)
-        results.append({'query': _sanitize(query, transport.secrets), 'response': _sanitize(response, transport.secrets)})
-    return {'payload': {'queries': results}, 'store': selected_store, 'requests': transport.requests}
 
 
 def _fetch_northfork(request, transport):
@@ -385,5 +328,5 @@ def fetch_provider(provider, request, reserve):
     key = _configured_key(provider)
     transport = _Transport(provider, key, reserve)
     if provider == 'xbyte_foodspark':
-        return _fetch_xbyte(request, transport)
+        raise ProviderReadError('provider_removed', 'Use the direct X-Byte DL295 grocery feed through the selected-store search API.', 410)
     return _fetch_northfork(request, transport)

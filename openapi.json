@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "InstaSearch API Contract",
-    "version": "0.16.0",
-    "description": "Selected-store flow: GET /api/v1/stores combines the Xbyte-supplied Schnucks branch directory with live Northfork store candidates. The response reports total/source counts, requested ZIP, retrieval time, physical branch ZIP and per-store search requirements. Send selected_store_id on shopping search. Walmart and Target use Northfork; other selected retailers use Xbyte and require the documented address fields. Every explicit checkout uses Northfork. Existing calls without selected_store_id preserve legacy behavior. Search errors retain X-Request-ID for support diagnostics. The local basket is app-owned; checkout resolves candidates then returns a retailer handoff and never places orders."
+    "title": "Alambda Grocery API",
+    "version": "0.18.0",
+    "description": "Grocery workflow: ZIP store discovery combines the direct X-Byte DL295 grocery_Store_list feed with eligible Northfork store candidates. Select a returned store before searching. Product search routes Walmart/Target to Northfork and supported X-Byte chains to the direct DL295 feed. The X-Byte feed is paginated and has no effective keyword filter; product matching scans at most eight pages and marks partial coverage. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used."
   },
   "servers": [
     {
@@ -40,7 +40,7 @@
         "tags": [
           "Products"
         ],
-        "summary": "Search live products or reuse five-minute cache",
+        "summary": "Search products at the selected X-Byte or Northfork store",
         "responses": {
           "200": {
             "description": "Success",
@@ -73,7 +73,7 @@
             }
           },
           "502": {
-            "description": "Provider failure, including provider_timeout, provider_blocked, login_required, provider_authentication_failed, provider_quota, no_results, provider_context_changed or connector_error. No substitute provider/data is returned.",
+            "description": "Provider failure, including provider_timeout, provider_blocked, login_required, provider_quota, no_results, provider_context_changed or connector_error. No substitute provider/data is returned.",
             "content": {
               "application/json": {
                 "schema": {
@@ -122,7 +122,7 @@
             }
           }
         },
-        "description": "One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1–10000 UTF-8 JSON bytes. Decode all HTTP 200 variants by status. Both search routes require CONNECTOR_ENABLED on the server; clients do not supply supplier credentials.",
+        "description": "Requires selected_store_id from GET /api/v1/stores. Walmart and Target use Northfork product search; other currently supported X-Byte chains use https://dl295.xbyteapi.com/grocery_Store_list. ZIP is sufficient. X-Byte query terms are matched locally across at most eight pages because the feed does not filter by keyword. A bounded scan is marked incomplete; missing products are not confirmed unavailable. No FoodSpark URL, Instacart browser fallback, or alternate supplier retry is used.",
         "security": []
       }
     },
@@ -229,7 +229,7 @@
               ],
               "default": "instacart"
             },
-            "description": "Supported catalog namespace. all includes allowed sources only and excludes retired-provider records. The legacy instacart namespace may include FoodSpark observations; inspect item provenance."
+            "description": "Supported catalog namespace. all includes allowed sources only and excludes retired-provider records. The legacy instacart namespace may include X-Byte DL295 observations; inspect item provenance."
           }
         ],
         "security": []
@@ -513,7 +513,7 @@
               ],
               "default": "instacart"
             },
-            "description": "Supported catalog namespace. all includes allowed sources only and excludes retired-provider records. The legacy instacart namespace may include FoodSpark observations; inspect item provenance."
+            "description": "Supported catalog namespace. all includes allowed sources only and excludes retired-provider records. The legacy instacart namespace may include X-Byte DL295 observations; inspect item provenance."
           }
         ],
         "security": []
@@ -565,7 +565,7 @@
               "type": "integer",
               "default": 50
             },
-            "description": "Clamped to 1–100."
+            "description": "Clamped to 1\u2013100."
           }
         ],
         "security": []
@@ -658,7 +658,7 @@
             }
           }
         },
-        "description": "This compatibility route accepts only the instacart catalog namespace. Fresh fetches use the Instacart browser, while cached observations can originate from X-Byte and retain their source_provider. For explicit fresh X-Byte or Northfork reads use /api/v1/provider-tests/compare. Retired selections return HTTP 410 provider_removed before upstream work. No automatic supplier fallback occurs.",
+        "description": "Legacy catalog comparison is read-only and uses stored observations only. Live modes return HTTP 410; use POST /api/v1/search for the selected X-Byte or Northfork product search.",
         "security": []
       }
     },
@@ -677,14 +677,14 @@
             }
           }
         },
-        "description": "Routing reports conditional X-Byte preference, configuration and required retailer/address inputs, browser discovery for other requests, no fallback on primary failure, and separate browser comparison/background routes. Configuration is not proof of upstream success. No credentials are returned.",
+        "description": "Reports X-Byte/Northfork routing configuration and sanitized provider activity. No Instacart session status or browser routing is part of the active grocery flow. Configuration alone does not prove a supplier call succeeded.",
         "security": []
       }
     },
     "/api/v1/diagnostics/http-compare": {
       "post": {
         "summary": "Compare direct public HTML and browser retrieval without changing normal search",
-        "description": "Exactly one query after deduplication. The direct branch always attempts a public HTTP read; browser_mode=cache_only is not a no-upstream option for the whole endpoint. Does not create shopping quotes.",
+        "description": "Disabled. Returns HTTP 410 and does not fetch retailer HTML or invoke a browser provider. Use the supported X-Byte/Northfork search routes.",
         "requestBody": {
           "required": true,
           "content": {
@@ -835,7 +835,7 @@
     },
     "/api/v1/search/jobs": {
       "post": {
-        "summary": "Start a cancellable shopping search using conditional X-Byte/browser routing",
+        "summary": "Start a cancellable selected-store X-Byte or Northfork search",
         "requestBody": {
           "required": true,
           "content": {
@@ -897,7 +897,8 @@
             }
           }
         },
-        "security": []
+        "security": [],
+        "description": "Uses the same selected-store routing as POST /api/v1/search: Northfork for Walmart/Target, direct X-Byte DL295 feed for supported X-Byte chains. Requires a selection_id from ZIP store discovery. No browser or FoodSpark-hosted fallback is used."
       }
     },
     "/api/v1/search/jobs/{id}": {
@@ -945,7 +946,7 @@
     },
     "/api/v1/search/jobs/{id}/cancel": {
       "post": {
-        "summary": "Cancel a search job and stop browser work",
+        "summary": "Cancel a selected-store grocery search job",
         "parameters": [
           {
             "name": "id",
@@ -1099,7 +1100,7 @@
           "Provider tests"
         ],
         "summary": "Run one supplier without fallback",
-        "description": "Fixture mode uses clearly labeled synthetic samples and makes no network calls. Live mode requires server configuration and ProviderTestToken. Results never write the normal catalog/cache or shopping quote store. No fallback is permitted.",
+        "description": "Fixture mode is synthetic. Live X-Byte experiments through this legacy lab are disabled; use selected-store POST /api/v1/search, which calls the direct X-Byte DL295 endpoint. Northfork checkout uses the checkout routes.",
         "security": [
           {},
           {
@@ -1346,7 +1347,7 @@
           "Provider tests"
         ],
         "summary": "Compare independent supplier outcomes",
-        "description": "Fixture mode uses clearly labeled synthetic samples and makes no network calls. Live mode requires server configuration and ProviderTestToken. Results never write the normal catalog/cache or shopping quote store. No fallback is permitted.",
+        "description": "Fixture mode is synthetic. Live X-Byte experiments through this legacy lab are disabled; use selected-store POST /api/v1/search, which calls the direct X-Byte DL295 endpoint. Northfork checkout uses the checkout routes.",
         "security": [
           {},
           {
@@ -1370,7 +1371,7 @@
                 "mode": "fixture",
                 "fallback_policy": "none",
                 "providers": [
-                  "xbyte_foodspark",
+                  "xbyte",
                   "northfork",
                   "actowiz"
                 ],
@@ -1792,7 +1793,7 @@
           "Checkout"
         ],
         "summary": "List Northfork-enabled grocery stores for a ZIP",
-        "description": "Returns the Northfork retailers and store locations enabled for this account and ZIP. Instacart-backed stores are allowed for Schnucks and other eligible retailers. Walmart, Kroger and Target require direct Northfork provider rows; Instacart-backed rows for those chains are omitted.",
+        "description": "Returns Northfork checkout candidates for the requested ZIP. These are separate from X-Byte product-search store IDs. Preserve provider and identifier exactly; checkout is always resolved through Northfork.",
         "parameters": [
           {
             "name": "zip",
@@ -2049,7 +2050,7 @@
           "Checkout"
         ],
         "summary": "Create a retailer cart handoff through Northfork",
-        "description": "Transfers explicitly selected Northfork products and quantities for the selected store. Returns Northfork’s retailer-specific 3xx Location for the app/browser to open. Redirects are not followed and orders are never placed by this API.",
+        "description": "Transfers explicitly selected Northfork products and quantities for the selected store. Returns Northfork\u2019s retailer-specific 3xx Location for the app/browser to open. Redirects are not followed and orders are never placed by this API.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2197,7 +2198,7 @@
           "Stores"
         ],
         "summary": "Combined store selection by ZIP",
-        "description": "Combines Xbyte vendor-directory branches for the exact requested ZIP with live nearby Northfork candidates. Returns requested ZIP, total_count, counts_by_source, counts_by_source_kind, retrieval timestamp and per-store search requirements. Each store has a provider-specific selection_id, requested_zip and physical branch zip. Keeps ambiguous branches distinct; partial results include provider_errors. Store discovery has a five-minute cache. Response header X-Request-ID is present for diagnostics.",
+        "description": "Combines live X-Byte DL295 branch observations with eligible Northfork stores by ZIP. Northfork-only Walmart/Target product-store candidates are retained; a Northfork ID is never treated as an X-Byte branch ID. Store source and branch ZIP remain explicit. All stores use Northfork checkout. X-Byte branch coverage may be partial because branch identity is derived from the paginated grocery product feed.",
         "parameters": [
           {
             "name": "zip",
@@ -2224,9 +2225,8 @@
                   "provider_errors": [],
                   "sources": [
                     {
-                      "provider": "xbyte_foodspark",
-                      "mode": "vendor_directory",
-                      "supplied_on": "2026-11-26"
+                      "provider": "xbyte",
+                      "mode": "direct_dl295_grocery_Store_list"
                     },
                     {
                       "provider": "northfork",
@@ -2237,18 +2237,7 @@
                     "hit": false,
                     "age_seconds": 0
                   },
-                  "delivery_serviceability_verified": false,
-                  "requested_zip": "63129",
-                  "retrieved_at": "2026-12-02T00:00:00Z",
-                  "total_count": 0,
-                  "counts_by_source": {
-                    "xbyte_foodspark": 0,
-                    "northfork": 0
-                  },
-                  "counts_by_source_kind": {
-                    "vendor_directory": 0,
-                    "live": 0
-                  }
+                  "delivery_serviceability_verified": false
                 }
               }
             }
@@ -2266,7 +2255,7 @@
       "post": {
         "summary": "Compare fresh held offers",
         "operationId": "compareSelectedOffers",
-        "description": "Send server-issued search_id and item_id references. First offer is the current item. No provider calls or basket mutations. Savings requires the existing strict identity, unit and location checks; Northfork branch-only and unverified Xbyte observations may be displayed but will not qualify. Checkout all accepted items through Northfork resolve then handoff. The response coverage object summarizes only submitted offers and tested pairs; absent stores are not treated as zero-price or unavailable offers.",
+        "description": "Send server-issued search_id and item_id references. First offer is the current item. No provider calls or basket mutations. Savings requires the existing strict identity, unit and location checks; Northfork branch-only and unverified Xbyte observations may be displayed but will not qualify. Checkout all accepted items through Northfork resolve then handoff.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2347,7 +2336,7 @@
       "post": {
         "summary": "Recommend verified lower-price basket substitutions",
         "operationId": "smartSqueeze",
-        "description": "Send server-issued search_id and item_id references. First offer is the current item. No provider calls or basket mutations. Savings requires the existing strict identity, unit and location checks; Northfork branch-only and unverified Xbyte observations may be displayed but will not qualify. Checkout all accepted items through Northfork resolve then handoff. Each line returns quantity, current and recommended product metadata, product_differences, savings_eligibility and substitution_requires_approval. Missing evidence never becomes verified savings.",
+        "description": "Send server-issued search_id and item_id references. First offer is the current item. No provider calls or basket mutations. Savings requires the existing strict identity, unit and location checks; Northfork branch-only and unverified Xbyte observations may be displayed but will not qualify. Checkout all accepted items through Northfork resolve then handoff.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2498,7 +2487,7 @@
               "null"
             ],
             "format": "uri",
-            "description": "Provider product link when returned. May be null for X-Byte/FoodSpark; do not invent a handoff URL."
+            "description": "Provider product link when returned. May be null for X-Byte DL295; do not invent a handoff URL."
           },
           "image_url": {
             "type": [
@@ -2636,14 +2625,18 @@
             ]
           },
           "source_provider": {
-            "$ref": "#/components/schemas/SourceProvider"
+            "$ref": "#/components/schemas/SourceProvider",
+            "enum": [
+              "xbyte",
+              "northfork"
+            ]
           },
           "provider": {
             "type": "string",
             "enum": [
               "instacart"
             ],
-            "description": "Legacy cache/catalog namespace; not the identity of the upstream fetch transport."
+            "description": "Legacy storage namespace only; not the supplier identity. Use source_provider."
           },
           "context_id": {
             "type": [
@@ -2760,7 +2753,7 @@
           },
           "provider_context": {
             "$ref": "#/components/schemas/ProviderContext",
-            "description": "Optional browser evidence. FoodSpark does not currently emit this nested object; do not require it to decode a search."
+            "description": "Optional browser evidence. X-Byte DL295 does not currently emit this nested object; do not require it to decode a search."
           },
           "context_id": {
             "type": [
@@ -2866,7 +2859,7 @@
             "type": "string",
             "pattern": "^([a-z0-9][a-z0-9-]{0,63})?$",
             "default": "",
-            "description": "Retailer slug. With full location.address and configured server access, normal shopping search uses X-Byte/FoodSpark. Empty uses browser discovery."
+            "description": "Optional retailer assertion; if supplied it must match the selected_store_id."
           },
           "allow_unverified_location": {
             "type": "boolean",
@@ -2899,7 +2892,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "selection_id returned by GET /api/v1/stores for the requested ZIP. Partitions cached products by selected branch and selects the supplier."
+            "description": "Required selection_id returned by GET /api/v1/stores for this ZIP."
           }
         },
         "anyOf": [
@@ -2922,7 +2915,7 @@
             }
           }
         ],
-        "description": "With selected_store_id, Walmart/Target search uses Northfork; other stores use Xbyte and require a delivery address. One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1–10000 UTF-8 JSON bytes.",
+        "description": "Requires a five-digit ZIP and selected_store_id returned by GET /api/v1/stores for that ZIP, plus one to three query strings. The retailer is derived from the selected store; any supplied retailer must match. Walmart and Target use Northfork; supported X-Byte chains use the direct DL295 grocery_Store_list feed. No street address is required. X-Byte query terms are matched locally over a maximum eight-page scan. Partial coverage is explicitly reported; no provider fallback occurs.",
         "additionalProperties": false,
         "allOf": [
           {
@@ -2939,6 +2932,9 @@
               }
             ]
           }
+        ],
+        "required": [
+          "selected_store_id"
         ]
       },
       "SearchResponse": {
@@ -3135,7 +3131,7 @@
             "default": []
           }
         },
-        "description": "Local cart validation. Omitted lines and an empty array both produce an empty cart response. Reject duplicate (search_id,item_id) pairs; quantities are integer 1–99. No server basket is persisted."
+        "description": "Local cart validation. Omitted lines and an empty array both produce an empty cart response. Reject duplicate (search_id,item_id) pairs; quantities are integer 1\u201399. No server basket is persisted."
       },
       "CartProduct": {
         "allOf": [
@@ -3342,7 +3338,7 @@
               "null"
             ],
             "format": "uri",
-            "description": "Provider product link when returned. May be null for X-Byte/FoodSpark; do not invent a handoff URL."
+            "description": "Provider product link when returned. May be null for X-Byte DL295; do not invent a handoff URL."
           },
           "image_url": {
             "type": [
@@ -3555,7 +3551,7 @@
           "selectable",
           "source_provider"
         ],
-        "description": "Observation from browser fetch or shared cache/catalog (possibly X-Byte). Never a shopping quote. Retained older observations may omit optional product/evidence fields."
+        "description": "Observation from selected-store provider search or shared cache/catalog (possibly X-Byte). Never a shopping quote. Retained older observations may omit optional product/evidence fields."
       },
       "ProviderComparison": {
         "type": "object",
@@ -3844,7 +3840,7 @@
             "type": "string",
             "pattern": "^([a-z0-9][a-z0-9-]{0,63})?$",
             "default": "",
-            "description": "Retailer slug. With full location.address and configured server access, normal shopping search uses X-Byte/FoodSpark. Empty uses browser discovery."
+            "description": "Retailer slug. With full location.address and configured server access, selected-store shopping search uses the direct X-Byte DL295 feed; an unselected-store request is rejected."
           },
           "allow_unverified_location": {
             "type": "boolean",
@@ -4170,7 +4166,7 @@
           "provider": {
             "type": "string",
             "enum": [
-              "xbyte_foodspark",
+              "xbyte",
               "northfork",
               "actowiz"
             ]
@@ -4232,7 +4228,7 @@
               "properties": {
                 "provider": {
                   "enum": [
-                    "xbyte_foodspark",
+                    "xbyte",
                     "actowiz"
                   ]
                 }
@@ -4341,7 +4337,7 @@
             "items": {
               "type": "string",
               "enum": [
-                "xbyte_foodspark",
+                "xbyte",
                 "northfork",
                 "actowiz"
               ]
@@ -4353,7 +4349,7 @@
           "options": {
             "type": "object",
             "properties": {
-              "xbyte_foodspark": {
+              "xbyte": {
                 "type": "object",
                 "additionalProperties": false
               },
@@ -4424,7 +4420,7 @@
               "properties": {
                 "options": {
                   "required": [
-                    "xbyte_foodspark"
+                    "xbyte"
                   ]
                 }
               }
@@ -4433,7 +4429,7 @@
               "properties": {
                 "providers": {
                   "contains": {
-                    "const": "xbyte_foodspark"
+                    "const": "xbyte"
                   }
                 }
               }
@@ -4605,7 +4601,7 @@
           "provider": {
             "type": "string",
             "enum": [
-              "xbyte_foodspark",
+              "xbyte",
               "northfork",
               "actowiz"
             ]
@@ -4869,7 +4865,7 @@
           "requested_provider": {
             "type": "string",
             "enum": [
-              "xbyte_foodspark",
+              "xbyte",
               "northfork",
               "actowiz"
             ]
@@ -4880,7 +4876,7 @@
               "null"
             ],
             "enum": [
-              "xbyte_foodspark",
+              "xbyte",
               "northfork",
               "actowiz",
               null
@@ -5045,7 +5041,7 @@
                 "id": {
                   "type": "string",
                   "enum": [
-                    "xbyte_foodspark",
+                    "xbyte",
                     "northfork",
                     "actowiz"
                   ]
@@ -5115,11 +5111,10 @@
       "SourceProvider": {
         "type": "string",
         "enum": [
-          "xbyte_foodspark",
-          "instacart_browser",
+          "xbyte",
           "northfork"
         ],
-        "description": "Actual shopping fetch transport, independent of the legacy instacart cache/provider namespace."
+        "description": "Actual active selected-store product search provider."
       },
       "ProviderError": {
         "type": "object",
@@ -5201,7 +5196,7 @@
             "type": "string",
             "pattern": "^([a-z0-9][a-z0-9-]{0,63})?$",
             "default": "",
-            "description": "Retailer slug. With full location.address and configured server access, normal shopping search uses X-Byte/FoodSpark. Empty uses browser discovery."
+            "description": "Optional retailer assertion; if supplied it must match the selected_store_id."
           },
           "allow_unverified_location": {
             "type": "boolean",
@@ -5232,7 +5227,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "selection_id returned by GET /api/v1/stores for the requested ZIP. Partitions cached products by selected branch and selects the supplier."
+            "description": "Required selection_id returned by GET /api/v1/stores for this ZIP."
           }
         },
         "anyOf": [
@@ -5255,7 +5250,7 @@
             }
           }
         ],
-        "description": "With selected_store_id, Walmart/Target search uses Northfork; other stores use Xbyte and require a delivery address. One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1–10000 UTF-8 JSON bytes.",
+        "description": "Requires a five-digit ZIP and selected_store_id returned by GET /api/v1/stores for that ZIP, plus one to three query strings. The retailer is derived from the selected store; any supplied retailer must match. Walmart and Target use Northfork; supported X-Byte chains use the direct DL295 grocery_Store_list feed. No street address is required. X-Byte query terms are matched locally over a maximum eight-page scan. Partial coverage is explicitly reported; no provider fallback occurs.",
         "additionalProperties": false,
         "allOf": [
           {
@@ -5272,6 +5267,9 @@
               }
             ]
           }
+        ],
+        "required": [
+          "selected_store_id"
         ]
       },
       "ComparisonRequest": {
@@ -5303,7 +5301,7 @@
             "type": "string",
             "pattern": "^([a-z0-9][a-z0-9-]{0,63})?$",
             "default": "",
-            "description": "Retailer slug. With full location.address and configured server access, normal shopping search uses X-Byte/FoodSpark. Empty uses browser discovery."
+            "description": "Retailer slug. With full location.address and configured server access, selected-store shopping search uses the direct X-Byte DL295 feed; an unselected-store request is rejected."
           },
           "allow_unverified_location": {
             "type": "boolean",
@@ -5330,7 +5328,7 @@
               "refresh"
             ],
             "default": "catalog",
-            "description": "catalog reads retained discovery rows; cache_only reads fresh exact snapshots; neither sends an upstream request. live/auto reuse fresh exact snapshots; refresh requests a browser fetch. Cached observations can originate from X-Byte."
+            "description": "catalog reads retained discovery rows; cache_only reads fresh exact snapshots; neither sends an upstream request. live/auto reuse fresh exact snapshots; refresh requests a selected-store provider search. Cached observations can originate from X-Byte."
           },
           "providers": {
             "type": "array",
@@ -5345,7 +5343,7 @@
             "default": [
               "instacart"
             ],
-            "description": "Only instacart is active. Duplicate values are deduplicated. Explicit retired names return 410 provider_removed; other unsupported names return 422 invalid_request."
+            "description": "X-Byte and Northfork are the active grocery providers. Duplicate values are deduplicated. Explicit retired names return 410 provider_removed; other unsupported names return 422 invalid_request."
           }
         },
         "anyOf": [
@@ -5368,7 +5366,7 @@
             }
           }
         ],
-        "description": "Observational legacy comparison. Fresh fetches use the browser; shared cache/catalog entries retain source_provider. Does not create shopping quote references.",
+        "description": "Observational legacy comparison. Legacy catalog observations only; no live provider request. Does not create shopping quote references.",
         "additionalProperties": false,
         "allOf": [
           {
@@ -5409,7 +5407,7 @@
           "name",
           "products_returned"
         ],
-        "description": "Returned retailer organization/slug, not verified branch availability. branch_verified is absent from FoodSpark retailer summaries."
+        "description": "Returned retailer organization/slug, not verified branch availability. branch_verified is absent from X-Byte DL295 retailer summaries."
       },
       "PaginationDiagnostics": {
         "type": "object",
@@ -5563,7 +5561,7 @@
             ]
           }
         },
-        "description": "Optional browser collection evidence. FoodSpark may return an empty diagnostics array. New diagnostic fields may be added without changing commerce DTOs."
+        "description": "Optional browser collection evidence. X-Byte DL295 may return an empty diagnostics array. New diagnostic fields may be added without changing commerce DTOs."
       },
       "SearchResultSuccess": {
         "type": "object",
@@ -5638,7 +5636,8 @@
             }
           },
           "coverage_complete": {
-            "const": false
+            "type": "boolean",
+            "description": "True only when the selected provider confirms complete query coverage. Bounded X-Byte feed scans generally return false."
           },
           "selected_store": {
             "$ref": "#/components/schemas/SelectedStore"
@@ -5749,7 +5748,7 @@
               "null"
             ],
             "format": "uri",
-            "description": "Provider product link when returned. May be null for X-Byte/FoodSpark; do not invent a handoff URL."
+            "description": "Provider product link when returned. May be null for X-Byte DL295; do not invent a handoff URL."
           },
           "image_url": {
             "type": [
@@ -6295,7 +6294,7 @@
         "type": "object",
         "properties": {
           "primary_provider": {
-            "const": "xbyte_foodspark"
+            "const": "xbyte"
           },
           "selection": {
             "const": "conditional"
@@ -6430,38 +6429,19 @@
       "ProviderStatus": {
         "type": "object",
         "properties": {
-          "instacart_session": {
-            "type": "object",
-            "properties": {
-              "configured": {
-                "type": "boolean"
-              },
-              "valid_configuration": {
-                "type": "boolean"
-              },
-              "authentication_verified": {
-                "const": false
-              }
-            },
-            "required": [
-              "configured",
-              "valid_configuration",
-              "authentication_verified"
-            ]
-          },
           "capabilities": {
             "type": "object",
             "properties": {
-              "instacart": {
+              "xbyte": {
                 "$ref": "#/components/schemas/ProviderCapability"
               },
-              "xbyte_foodspark": {
+              "northfork": {
                 "$ref": "#/components/schemas/ProviderCapability"
               }
             },
             "required": [
-              "instacart",
-              "xbyte_foodspark"
+              "xbyte",
+              "northfork"
             ]
           },
           "routing": {
@@ -6472,7 +6452,8 @@
             "items": {
               "type": "string",
               "enum": [
-                "instacart"
+                "xbyte",
+                "northfork"
               ]
             }
           },
@@ -6506,7 +6487,6 @@
           }
         },
         "required": [
-          "instacart_session",
           "capabilities",
           "routing",
           "comparison_providers",
@@ -6514,7 +6494,7 @@
           "storage",
           "activity"
         ],
-        "description": "Configuration and recent comparison activity, not a live supplier availability probe. Retired names are informational only, never active choices."
+        "description": "X-Byte/Northfork configuration and sanitized activity. Configuration is not a live availability probe."
       },
       "IngestionQueueItem": {
         "type": "object",
@@ -7508,9 +7488,7 @@
           "checkout_provider",
           "source_provider",
           "source_kind",
-          "requested_zip",
-          "physical_branch_zip",
-          "search_requirements"
+          "requested_zip"
         ],
         "properties": {
           "name": {
@@ -7587,7 +7565,7 @@
             "type": "string",
             "enum": [
               "northfork",
-              "xbyte_foodspark"
+              "xbyte"
             ]
           },
           "checkout_provider": {
@@ -7595,63 +7573,6 @@
           },
           "store_branch_verified": {
             "type": "boolean"
-          },
-          "physical_branch_zip": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[0-9]{5}$",
-            "description": "Physical branch ZIP; distinct from requested_zip."
-          },
-          "search_requirements": {
-            "type": "object",
-            "required": [
-              "provider",
-              "full_address_required",
-              "required_fields",
-              "missing_fields",
-              "address_line2_required"
-            ],
-            "properties": {
-              "provider": {
-                "type": "string",
-                "enum": [
-                  "northfork",
-                  "xbyte_foodspark"
-                ]
-              },
-              "full_address_required": {
-                "type": "boolean"
-              },
-              "required_fields": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "missing_fields": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "address_line2_required": {
-                "type": "boolean"
-              }
-            }
-          },
-          "latitude": {
-            "type": "number",
-            "minimum": -90,
-            "maximum": 90,
-            "description": "Forwarded only when supplied by Northfork."
-          },
-          "longitude": {
-            "type": "number",
-            "minimum": -180,
-            "maximum": 180,
-            "description": "Forwarded only when supplied by Northfork."
           }
         }
       },
@@ -7664,12 +7585,7 @@
           "provider_errors",
           "sources",
           "cache",
-          "delivery_serviceability_verified",
-          "requested_zip",
-          "retrieved_at",
-          "total_count",
-          "counts_by_source",
-          "counts_by_source_kind"
+          "delivery_serviceability_verified"
         ],
         "properties": {
           "status": {
@@ -7724,36 +7640,6 @@
           },
           "delivery_serviceability_verified": {
             "const": false
-          },
-          "requested_zip": {
-            "type": "string",
-            "pattern": "^[0-9]{5}$"
-          },
-          "retrieved_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "UTC timestamp for the original retrieval; unchanged on cache hits."
-          },
-          "total_count": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Must equal stores.length."
-          },
-          "counts_by_source": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Counts keyed by source_provider."
-          },
-          "counts_by_source_kind": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "description": "Counts keyed by source_kind, such as live or vendor_directory."
           }
         }
       },
@@ -7788,8 +7674,7 @@
           "quantity",
           "offers",
           "comparisons",
-          "scope",
-          "coverage"
+          "scope"
         ],
         "properties": {
           "status": {
@@ -7836,38 +7721,6 @@
             "items": {
               "$ref": "#/components/schemas/OfferCheck"
             }
-          },
-          "coverage": {
-            "type": "object",
-            "required": [
-              "offers_received",
-              "pairs_checked",
-              "eligible_pairs",
-              "ineligible_pairs",
-              "missing_store_offers_included"
-            ],
-            "properties": {
-              "offers_received": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "pairs_checked": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "eligible_pairs": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "ineligible_pairs": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "missing_store_offers_included": {
-                "type": "boolean",
-                "const": false
-              }
-            }
           }
         }
       },
@@ -7909,13 +7762,7 @@
                 "recommended",
                 "savings",
                 "status",
-                "comparisons",
-                "quantity",
-                "current_product",
-                "recommended_product",
-                "product_differences",
-                "substitution_requires_approval",
-                "savings_eligibility"
+                "comparisons"
               ],
               "properties": {
                 "line_id": {
@@ -7942,43 +7789,6 @@
                   "items": {
                     "$ref": "#/components/schemas/OfferCheck"
                   }
-                },
-                "quantity": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 99
-                },
-                "current_product": {
-                  "type": "object",
-                  "description": "Original held offer product details."
-                },
-                "recommended_product": {
-                  "type": "object",
-                  "description": "Recommended held offer product details."
-                },
-                "product_differences": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "enum": [
-                      "name",
-                      "brand",
-                      "size",
-                      "price_basis",
-                      "price_unit",
-                      "currency"
-                    ]
-                  }
-                },
-                "substitution_requires_approval": {
-                  "type": "boolean"
-                },
-                "savings_eligibility": {
-                  "type": "string",
-                  "enum": [
-                    "verified_equivalent",
-                    "no_verified_savings"
-                  ]
                 }
               }
             }

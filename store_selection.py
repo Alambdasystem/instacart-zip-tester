@@ -3,7 +3,6 @@ import hashlib
 import json
 import threading
 import time
-from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -11,42 +10,20 @@ from connector import ConnectorError
 from location_context import current_location
 from northfork_checkout import CheckoutError, NorthforkClient, normalize_store, safe_store
 from provider_session import request_context_id
+from xbyte_grocery import XbyteError, api_key as xbyte_api_key, chain_name, discover_stores
 
 NORTHFORK_SEARCH_RETAILERS = frozenset({'walmart', 'target'})
 
 
 def product_provider(retailer):
-    return 'northfork' if retailer in NORTHFORK_SEARCH_RETAILERS else 'xbyte_foodspark'
-
-
-def search_requirements(provider):
-    """Describe required search inputs without inferring them from retailer names."""
-    if provider == 'xbyte_foodspark':
-        return {
-            'provider': provider,
-            'full_address_required': True,
-            'required_fields': ['location.address.line1', 'location.address.city',
-                                'location.address.region', 'location.postal_code'],
-            # Store discovery receives ZIP only, so these fields still need to be
-            # supplied on a subsequent product-search request.
-            'missing_fields': ['location.address.line1', 'location.address.city',
-                               'location.address.region'],
-            'address_line2_required': False,
-        }
-    return {
-        'provider': provider,
-        'full_address_required': False,
-        'required_fields': ['selected_store_id', 'query'],
-        'missing_fields': [],
-        'address_line2_required': False,
-    }
+    return 'northfork' if retailer in NORTHFORK_SEARCH_RETAILERS else 'xbyte'
 
 
 def selection_retailer(selection_id):
     parts = selection_id.split(':') if isinstance(selection_id, str) else []
-    if len(parts) != 3 or parts[0] not in ('northfork', 'xbyte_foodspark') or not all(parts):
+    if len(parts) != 3 or parts[0] not in ('northfork', 'xbyte') or not all(parts):
         raise ValueError('Use a selection_id returned by /api/v1/stores.')
-    if parts[0] == 'xbyte_foodspark' and parts[1] != 'schnucks':
+    if parts[0] == 'xbyte' and not chain_name(parts[1]):
         raise ValueError('Unknown Xbyte store directory.')
     return parts[1] if parts[1] != 'instacart' else None
 
@@ -66,17 +43,27 @@ class StoreSelection:
             if cached and now - cached[0] < 300:
                 return {**cached[1], 'cache': {'hit': True, 'age_seconds': int(now - cached[0])}}
         stores = []
-        for row in self.directory['stores']:
-            if row['zip'] == zip_code:
-                provider = 'xbyte_foodspark'
-                stores.append({**row, 'selection_id': 'xbyte_foodspark:schnucks:' + row['identifier'],
-                    'provider': provider, 'source_provider': provider,
-                    'source_kind': 'vendor_directory', 'supplied_on': self.directory['supplied_on'],
-                    'product_provider': provider, 'checkout_provider': 'northfork',
-                    'requested_zip': zip_code, 'physical_branch_zip': str(row['zip']),
-                    'store_branch_verified': False,
-                    'search_requirements': search_requirements(provider)})
         errors = []
+        pages_scanned = 0
+        chains = sorted({str(row.get('retailer_key') or '').casefold()
+                         for row in self.directory.get('stores', [])
+                         if chain_name(row.get('retailer_key'))})
+        xbyte_coverage_complete = bool(chains)
+        # The X-Byte grocery endpoint exposes branch identity on its paginated
+        # product feed. Use its first ZIP/chain page for live branch candidates.
+        for retailer in chains:
+            try:
+                live_rows, _, pages_scanned, has_more = discover_stores(zip_code, chain_name(retailer))
+                stores.extend(live_rows)
+                if has_more:
+                    xbyte_coverage_complete = False
+                    errors.append({'provider': 'xbyte', 'code': 'pagination_truncated'})
+            except XbyteError as error:
+                xbyte_coverage_complete = False
+                errors.append({'provider': 'xbyte', 'code': error.code})
+        # Do not inject a static/old branch list when live X-Byte has no row.
+        # Northfork-only rows for X-Byte retailers are also omitted here because
+        # their Northfork IDs cannot safely be used for X-Byte product search.
         try:
             payload = self.client_factory().stores(zip_code)
             rows = payload.get('data')
@@ -86,40 +73,29 @@ class StoreSelection:
                 row = normalize_store(raw)
                 if not isinstance(row, dict) or not all(row.get(k) for k in ('identifier', 'name', 'provider', 'retailer_key')):
                     continue
-                safe = safe_store(row, zip_code)
-                provider = product_provider(row['retailer_key'])
-                stores.append({**safe,
+                if product_provider(row['retailer_key']) == 'xbyte':
+                    continue
+                stores.append({**safe_store(row, zip_code),
                     'selection_id': 'northfork:' + row['provider'] + ':' + str(row['identifier']),
                     'source_provider': 'northfork', 'source_kind': 'live',
-                    'product_provider': provider,
+                    'product_provider': product_provider(row['retailer_key']),
                     'checkout_provider': 'northfork', 'requested_zip': zip_code,
-                    'physical_branch_zip': str(safe.get('zip') or zip_code),
-                    'store_branch_verified': False,
-                    'search_requirements': search_requirements(provider)})
+                    'store_branch_verified': False})
             if payload.get('pagination_truncated'):
                 errors.append({'provider': 'northfork', 'code': 'pagination_truncated'})
         except CheckoutError as error:
             errors.append({'provider': 'northfork', 'code': error.code})
         # Cross-provider IDs and incomplete branch labels are kept distinct.
         unique = {row['selection_id']: row for row in stores}
-        source_provider_counts = {'xbyte_foodspark': 0, 'northfork': 0}
-        source_kind_counts = {'vendor_directory': 0, 'live': 0}
-        for row in unique.values():
-            source_provider_counts[row['source_provider']] = source_provider_counts.get(row['source_provider'], 0) + 1
-            source_kind_counts[row['source_kind']] = source_kind_counts.get(row['source_kind'], 0) + 1
         result = {'status': 'partial' if errors else 'ok', 'zip': zip_code,
-            'requested_zip': zip_code,
-            'retrieved_at': datetime.fromtimestamp(now, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
-            'total_count': len(unique),
-            'counts_by_source': source_provider_counts,
-            'counts_by_source_kind': source_kind_counts,
             'stores': list(unique.values()), 'provider_errors': errors,
-            'sources': [{'provider': 'xbyte_foodspark', 'mode': 'vendor_directory',
-                         'supplied_on': self.directory['supplied_on']},
+            'sources': [{'provider': 'xbyte', 'mode': 'direct_dl295_grocery_Store_list',
+                         'pages_scanned': pages_scanned,
+                         'coverage_complete': xbyte_coverage_complete},
                         {'provider': 'northfork', 'mode': 'live'}],
             'cache': {'hit': False, 'age_seconds': 0},
             'delivery_serviceability_verified': False}
-        if not errors:
+        if not any(error['code'] != 'pagination_truncated' for error in errors):
             with self.lock:
                 self.cache[zip_code] = (now, result)
                 while len(self.cache) > 100:
@@ -134,22 +110,18 @@ class StoreSelection:
             raise ConnectorError('store_not_found', 'Select a store returned for this ZIP code.')
         return store
 
-    def search(self, zip_code, queries, retailer, allow, xbyte_search, browser_search):
+    def search(self, zip_code, queries, retailer, allow, xbyte_search):
         location = current_location(zip_code)
         selection_id = location.get('selected_store_id')
         if not selection_id:
-            # Preserve existing callers until they adopt explicit store selection.
-            return xbyte_search(zip_code, queries, retailer, allow, browser_search)
+            raise ConnectorError('store_required', 'Choose a store from ZIP-based discovery before searching products.')
         store = self.selected(zip_code, selection_id)
         if retailer and retailer != store['retailer_key']:
             raise ConnectorError('store_mismatch', 'The retailer conflicts with the selected store.')
-        if store['product_provider'] == 'xbyte_foodspark':
-            if not location.get('address'):
-                raise ConnectorError('location_required', 'Supply a delivery address to search this Xbyte store.')
-            import os
-            if not os.getenv('FOODSPARK_API_KEY', '').strip():
-                raise ConnectorError('not_configured', 'Xbyte product search is not configured.')
-            result = xbyte_search(zip_code, queries, store['retailer_key'], allow, browser_search)
+        if store['product_provider'] == 'xbyte':
+            if not xbyte_api_key():
+                raise ConnectorError('not_configured', 'X-Byte grocery access is not configured.')
+            result = xbyte_search(zip_code, queries, store['retailer_key'], allow)
         else:
             result = self._northfork_products(zip_code, queries, store, location)
         return {**result, 'selected_store': store,

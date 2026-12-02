@@ -6,7 +6,6 @@ returned retailer-specific URL is opened by the app. This module never follows
 the 302 and never places an order.
 """
 import json
-import math
 import os
 import re
 import socket
@@ -144,12 +143,6 @@ def safe_store(store, zip_code):
     if result.get('identifier') is not None:
         result['identifier'] = str(result['identifier'])
     result['zip'] = str(result.get('zip') or zip_code)
-    # Forward actual coordinates only when Northfork returned finite values.
-    # Never synthesize a location from a ZIP or street address.
-    for key, limit in (('latitude', 90), ('longitude', 180)):
-        value = store.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and -limit <= value <= limit:
-            result[key] = value
     return result
 
 
@@ -240,7 +233,7 @@ class CheckoutSessions:
             if not isinstance(item_id, str) or item_id not in products or type(quantity) is not int or not 1 <= quantity <= 99 or item_id in seen:
                 raise CheckoutError('invalid_selection', 'A selected X-Byte product or quantity is invalid.', 422)
             item = products[item_id]
-            if item.get('source_provider') not in ('xbyte_foodspark', 'northfork'):
+            if item.get('source_provider') not in ('xbyte', 'northfork'):
                 raise CheckoutError('xbyte_source_required', 'Northfork checkout requires products returned by Xbyte or Northfork search.', 409)
             if item.get('source_provider') == 'northfork' and (
                     str(item.get('provider_location_id')) != store_id

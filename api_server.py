@@ -18,8 +18,7 @@ from search_cache import SearchCache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from connector import ConnectorError
-from isolated_runner import search_browser, stop_all
-from foodspark import search_live
+from xbyte_grocery import search_live
 from savings import calculate as calculate_savings, SavingsError
 from offer_tools import compare as compare_offers, squeeze as smart_squeeze
 from provider_tests import ProviderTests, TestRequestError
@@ -42,7 +41,7 @@ OPERATOR_KEY=ensure_credential(CATALOG.path)
 INGESTOR = None
 JOBS=SearchJobs()
 RATE_LOCK=threading.Lock()
-COMPARISON = Comparison(CATALOG,CACHE,LOCK,lambda *a: search_browser(*a))
+COMPARISON = Comparison(CATALOG,CACHE,LOCK,lambda *a: None)
 PROVIDER_TESTS = ProviderTests(Path(CATALOG.path).parent/'provider-test-budget.sqlite3')
 CHECKOUTS = CheckoutSessions()
 STORES = StoreSelection()
@@ -54,6 +53,8 @@ def validate(data):
     z = loc['postal_code']
     if data.get('mode','auto') not in ('auto','cache_only','refresh','catalog','live'):raise ValueError('Invalid search mode.')
     if not isinstance(z, str) or not re.fullmatch(r'\d{5}', z): raise ValueError('zip must contain five digits.')
+    if not data.get('selected_store_id'):
+        raise ValueError('selected_store_id from /api/v1/stores is required for product search.')
     qs = data.get('queries', [data['query']] if 'query' in data else [])
     if not isinstance(qs, list) or not 1 <= len(qs) <= 3 or any(not isinstance(q, str) or not q.strip() or len(q) > 120 for q in qs): raise ValueError('Send query or queries with 1–3 nonempty strings, up to 120 characters each.')
     retailer = data.get('retailer', '')
@@ -80,7 +81,7 @@ def checkout_rate_limited(handler):
 SPEC = json.loads((ROOT/'openapi.json').read_text())
 
 from search_service import SearchService, merge_parts
-SEARCH=SearchService(CATALOG,CACHE,LOCK,lambda *args:STORES.search(*args, search_live, search_browser))
+SEARCH=SearchService(CATALOG,CACHE,LOCK,lambda *args:STORES.search(*args, search_live),provider='selected_store')
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
@@ -169,6 +170,18 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(self.rfile.read(size))
             if not isinstance(data,dict): raise ValueError('Expected a JSON object.')
             if self.path in ('/api/v1/provider-tests/search','/api/v1/provider-tests/compare'):
+                selected = data.get('provider') if self.path.endswith('/search') else None
+                suppliers = data.get('providers', []) if self.path.endswith('/compare') else []
+                if selected == 'xbyte':
+                    data = {**data, 'provider': 'xbyte_foodspark'}
+                    selected = 'xbyte_foodspark'
+                if suppliers and 'xbyte' in suppliers:
+                    data = {**data, 'providers': ['xbyte_foodspark' if p == 'xbyte' else p for p in suppliers]}
+                    suppliers = data['providers']
+                if data.get('mode', 'fixture') == 'live' and (
+                        selected == 'xbyte_foodspark' or 'xbyte_foodspark' in suppliers):
+                    return self.send(410, {'error':'provider_removed',
+                        'message':'Live X-Byte provider-lab reads are disabled. Use selected-store /api/v1/search, which calls the direct DL295 grocery feed.'})
                 try:
                     code,outcome=PROVIDER_TESTS.run(data,self.headers.get('Authorization',''),comparison=self.path.endswith('/compare'))
                     return self.send(code,outcome)
@@ -194,10 +207,9 @@ class Handler(BaseHTTPRequestHandler):
                 try:return self.send(200,JOBS.cancel(key,self.headers.get('Authorization','').removeprefix('Bearer ')))
                 except JobError as e:return self.send(e.http,{'error':e.code,'message':e.message})
             if self.path=='/api/v1/search/jobs':
-                if 'providers' in data:return self.send(422,{'error':'invalid_provider','message':'Cancellable search supports Instacart only. Use /api/v1/compare for provider selection.'})
+                if 'providers' in data:return self.send(422,{'error':'invalid_provider','message':'Search one selected store at a time; provider routing follows that store.'})
                 z,qs,store,flag=validate(data)
                 if data.get('mode','auto') not in ('auto','refresh','cache_only'):raise ValueError('Invalid cancellable search mode.')
-                if not data.get('selected_store_id') and os.getenv('CONNECTOR_ENABLED','false').lower()!='true':return self.send(503,{'error':'connector_disabled'})
                 client=hashlib.sha256(self.client_address[0].encode()).hexdigest();now=time.time()
                 with RATE_LOCK:
                     RATE[client]=[t for t in RATE.get(client,[]) if now-t<60]
@@ -223,20 +235,8 @@ class Handler(BaseHTTPRequestHandler):
                 try:return self.send(200,INGESTOR.recover())
                 except ConnectorError as e:return self.send(409,{'status':e.status,'message':e.message})
             if self.path=='/api/v1/diagnostics/http-compare':
-                browser_mode=data.pop('browser_mode',data.get('mode','auto'))
-                if browser_mode not in ('auto','refresh','cache_only'):raise ValueError('Invalid browser_mode')
-                z,qs,store,flag=validate(data)
-                if len(qs)!=1:return self.send(422,{'error':'invalid_request','message':'Comparison accepts exactly one query.'})
-                client=self.client_address[0];now=time.time()
-                RATE[client]=[t for t in RATE.get(client,[]) if now-t<60]
-                if len(RATE[client])>=3:return self.send(429,{'error':'rate_limited','message':'Three diagnostic/live searches per minute.'})
-                RATE[client].append(now)
-                direct=search_http(z,qs[0],store)
-                # Stop on explicit screening; do not use browser fallback to evade it.
-                if direct['status']=='provider_blocked':
-                    return self.send(200,{'status':'provider_blocked','direct_http':direct,'browser':None,'normal_search_changed':False})
-                browser=COMPARISON.one('instacart',z,qs,store,flag,browser_mode)
-                return self.send(200,{'status':'compared','browser_mode':browser_mode,'direct_local_supported':False,'summary':compare_results(direct,browser),'direct_http':direct,'browser':browser,'normal_search_changed':False})
+                return self.send(410, {'error':'provider_removed',
+                    'message':'Browser and anonymous retailer scraping are disabled. Use X-Byte or Northfork through the documented grocery routes.'})
 
             now=time.time()
             RESULTS.prune()
@@ -253,12 +253,8 @@ class Handler(BaseHTTPRequestHandler):
                 if any(p in RETIRED_PROVIDERS for p in providers):return self.send(410,{'error':'provider_removed','message':'MealMe and its Satsuma/Kroger/Square adapters have been removed. No provider request was sent. Use /api/v1/provider-tests/compare for Xbyte, Northfork, and Actowiz testing.'})
                 if any(p not in COMPARISON_PROVIDERS for p in providers):raise ValueError('Invalid comparison options.')
                 if mode not in ('catalog','cache_only'):
-                    client='compare:'+hashlib.sha256(self.client_address[0].encode()).hexdigest()
-                    if len(RATE)>1000:RATE.clear()
-                    RATE[client]=[t for t in RATE.get(client,[]) if now-t<60]
-                    if len(RATE[client])>=3:return self.send(429,{'error':'rate_limited','message':'Three live comparisons per minute.'})
-                    RATE[client].append(now)
-                if INGESTOR and mode not in ('catalog','cache_only') and 'instacart' in providers and not current_location(z).get('address') and not current_location(z).get('coordinates'):INGESTOR.observe(z,qs,store)
+                    return self.send(410, {'error':'provider_removed',
+                        'message':'Live legacy comparison is disabled. Use POST /api/v1/search for X-Byte or Northfork product search.'})
                 return self.send(200,COMPARISON.compare(z,qs,store,flag,mode,list(dict.fromkeys(providers))))
             if self.path=='/api/v1/cache/invalidate':
                 retailer=data.get('retailer');z=data.get('zip')
@@ -312,8 +308,6 @@ class Handler(BaseHTTPRequestHandler):
             if self.path!='/api/v1/search': return self.send(404,{'error':'not_found'})
             if 'providers' in data:return self.send(422,{'error':'invalid_request','message':'Use /api/v1/compare to select providers.'})
             z,qs,store,flag=validate(data)
-            if INGESTOR and data.get('mode')!='cache_only' and not current_location(z).get('address') and not current_location(z).get('coordinates') and not data.get('selected_store_id'):INGESTOR.observe(z,qs,store)
-            if not data.get('selected_store_id') and os.getenv('CONNECTOR_ENABLED','false').lower()!='true': return self.send(503,{'error':'connector_disabled','message':'Browser connector is not enabled on this instance.','items':[]})
             if len(RATE)>1000: RATE.clear()
             client=hashlib.sha256(self.client_address[0].encode()).hexdigest()
             RATE[client]=[t for t in RATE.get(client,[]) if now-t<60]
@@ -328,12 +322,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200,{'status':'cache_miss','items':[],'missing_queries':missing,'location':{'requested_zip':z,'verified':False},'cache':{'hit':False,'age_seconds':0,'expires_in':0,'sources':[]}})
                 payload,meta=merge_parts(parts,hits,fetched)
                 if missing:meta.update(hit=False,partial_hit=True)
-                sid=str(uuid.uuid4());payload.update(search_id=sid,status='partial' if missing else 'ok',missing_queries=missing,cache=meta,expires_in=meta['expires_in'],cart_updated=False)
+                sid=str(uuid.uuid4());payload.update(search_id=sid,status='partial' if missing or not payload.get('coverage_complete', True) else 'ok',missing_queries=missing,cache=meta,expires_in=meta['expires_in'],cart_updated=False)
                 RESULTS[sid]={'created':time.time(),'expires':time.time()+meta['expires_in'],'payload':payload,'request_location':current_location(z)}
                 return self.send(200,payload)
             except ConnectorError as e:
-                # The selected fetch can be FoodSpark or the browser. The adapter emits
-                # its own provider-specific event; do not mislabel every failure Instacart.
+                # A selected-store X-Byte or Northfork failure is surfaced as-is.
                 emit('search_failed',status=e.status)
                 code=429 if e.status in ('busy','rate_limited') else 422 if e.status in ('location_required','location_unsupported') else 409 if e.status=='cancelled' else 502
                 return self.send(code,{'status':e.status,'error':e.status,'message':e.message,'items':[],'location':{'requested_zip':z,'verified':False}})
@@ -342,20 +335,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(502,{'status':'provider_timeout','error':'provider_timeout','message':'Search reached the request time limit.','items':[],'location':{'requested_zip':z,'verified':False}})
             except Exception as e:
                 emit('search_failed',error_type=type(e).__name__)
-                return self.send(502,{'status':'connector_error','message':'The browser connector failed. No product results were substituted.','items':[]})
+                return self.send(502,{'status':'connector_error','message':'The selected grocery provider failed. No product results were substituted.','items':[]})
         except cancellation.CancelledError:return self.send(409,{'status':'cancelled','message':'Search cancelled.'})
         except deadline.DeadlineExceeded:return self.send(502,{'status':'provider_timeout','error':'provider_timeout','message':'Request reached its time limit.'})
         except (ValueError,TypeError): return self.send(422,{'error':'invalid_request','message':'Use a five-digit zip and 1–3 food queries. See /openapi.json.'})
 
 if __name__=='__main__':
     if os.getenv('INGEST_ENABLED','false').lower()=='true':
-        INGESTOR=Ingestor(CATALOG,CACHE,LOCK,search_browser,zip_code=os.getenv('INGEST_ZIP','63129'),retailer=os.getenv('INGEST_RETAILER',''))
+        INGESTOR=Ingestor(CATALOG,CACHE,LOCK,search_live,zip_code=os.getenv('INGEST_ZIP','63129'),retailer=os.getenv('INGEST_RETAILER','schnucks'))
         INGESTOR.start()
     server=ThreadingHTTPServer(('0.0.0.0',int(os.getenv('PORT','3000'))),Handler)
     import signal
     def stop_service(*args):
         if INGESTOR:INGESTOR.stop.set()
-        JOBS.stop();stop_all()
+        JOBS.stop()
         threading.Thread(target=server.shutdown,daemon=True).start()
     signal.signal(signal.SIGTERM,stop_service)
     try:server.serve_forever()

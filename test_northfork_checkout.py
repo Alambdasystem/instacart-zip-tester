@@ -36,7 +36,7 @@ class NorthforkCheckoutTests(unittest.TestCase):
                 self.assertEqual(stores[0]['retailer_key'], provider)
                 search = {'location': {'requested_zip': '63129'}, 'items': [
                     {'id': 'milk', 'name': 'Milk', 'retailer': provider,
-                     'source_provider': 'xbyte_foodspark'}]}
+                     'source_provider': 'xbyte'}]}
                 result = checkout.resolve(search, {'store_id': client.store_id,
                     'store_provider': provider, 'lines': [{'item_id': 'milk'}]})
                 self.assertEqual(result['status'], 'products_resolved')
@@ -46,7 +46,7 @@ class NorthforkCheckoutTests(unittest.TestCase):
         self.checkout = CheckoutSessions(client_factory=lambda: self.client)
         self.search = {'location': {'requested_zip': '63129'}, 'items': [
             {'id': 'xbyte-milk', 'name': 'Whole Milk', 'brand': 'Schnucks', 'size': '1 gal',
-             'retailer': 'schnucks', 'source_provider': 'xbyte_foodspark', 'price': 3.99}]}
+             'retailer': 'schnucks', 'source_provider': 'xbyte', 'price': 3.99}]}
 
 
     def test_store_discovery_requests_all_configured_retailers(self):
