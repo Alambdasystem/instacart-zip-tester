@@ -24,6 +24,7 @@ from savings import calculate as calculate_savings, SavingsError
 from provider_tests import ProviderTests, TestRequestError
 from northfork_checkout import CheckoutError, CheckoutSessions
 from provider_registry import CATALOG_PROVIDERS, COMPARISON_PROVIDERS, RETIRED_PROVIDERS, source_provider
+from store_selection import StoreSelection, selection_retailer
 
 ROOT = Path(__file__).parent
 LOCK = PriorityLock()
@@ -43,10 +44,11 @@ RATE_LOCK=threading.Lock()
 COMPARISON = Comparison(CATALOG,CACHE,LOCK,lambda *a: search_browser(*a))
 PROVIDER_TESTS = ProviderTests(Path(CATALOG.path).parent/'provider-test-budget.sqlite3')
 CHECKOUTS = CheckoutSessions()
+STORES = StoreSelection()
 
 def validate(data):
     if not isinstance(data, dict): raise ValueError('Expected a JSON object.')
-    if set(data)-{'zip','location','queries','query','retailer','allow_unverified_location','mode','providers'}:raise ValueError('Unknown search fields.')
+    if set(data)-{'zip','location','queries','query','retailer','allow_unverified_location','mode','providers','selected_store_id'}:raise ValueError('Unknown search fields.')
     loc=normalize_location(data);set_location(loc)
     z = loc['postal_code']
     if data.get('mode','auto') not in ('auto','cache_only','refresh','catalog','live'):raise ValueError('Invalid search mode.')
@@ -54,6 +56,12 @@ def validate(data):
     qs = data.get('queries', [data['query']] if 'query' in data else [])
     if not isinstance(qs, list) or not 1 <= len(qs) <= 3 or any(not isinstance(q, str) or not q.strip() or len(q) > 120 for q in qs): raise ValueError('Send query or queries with 1–3 nonempty strings, up to 120 characters each.')
     retailer = data.get('retailer', '')
+    if data.get('selected_store_id'):
+        selected_retailer = selection_retailer(data['selected_store_id'])
+        if selected_retailer:
+            if retailer and retailer != selected_retailer:
+                raise ValueError('retailer conflicts with selected_store_id.')
+            retailer = selected_retailer
     if not isinstance(retailer,str) or (retailer and not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}',retailer)): raise ValueError('retailer must be empty or a valid retailer slug.')
     flag = data.get('allow_unverified_location', False)
     if type(flag) is not bool: raise ValueError('allow_unverified_location must be boolean.')
@@ -71,7 +79,7 @@ def checkout_rate_limited(handler):
 SPEC = json.loads((ROOT/'openapi.json').read_text())
 
 from search_service import SearchService, merge_parts
-SEARCH=SearchService(CATALOG,CACHE,LOCK,lambda *args:search_live(*args, search_browser))
+SEARCH=SearchService(CATALOG,CACHE,LOCK,lambda *args:STORES.search(*args, search_live, search_browser))
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
@@ -89,6 +97,13 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError):emit('client_disconnected',status='response_abandoned')
     def do_GET(self):
         route=urlsplit(self.path)
+        if route.path == '/api/v1/stores':
+            z = parse_qs(route.query).get('zip', [''])[0]
+            if not re.fullmatch(r'[0-9]{5}', z):
+                return self.send(422, {'error': 'invalid_request', 'message': 'Supply a five-digit ZIP code.'})
+            if checkout_rate_limited(self):
+                return self.send(429, {'error': 'rate_limited', 'message': 'Store discovery is limited to ten requests per minute.'})
+            return self.send(200, STORES.discover(z))
         if route.path=='/api/v1/provider-tests/status':return self.send(200,PROVIDER_TESTS.status())
         if route.path=='/api/v1/checkout/stores':
             params=parse_qs(route.query);z=params.get('zip',[''])[0]
@@ -181,7 +196,7 @@ class Handler(BaseHTTPRequestHandler):
                 if 'providers' in data:return self.send(422,{'error':'invalid_provider','message':'Cancellable search supports Instacart only. Use /api/v1/compare for provider selection.'})
                 z,qs,store,flag=validate(data)
                 if data.get('mode','auto') not in ('auto','refresh','cache_only'):raise ValueError('Invalid cancellable search mode.')
-                if os.getenv('CONNECTOR_ENABLED','false').lower()!='true':return self.send(503,{'error':'connector_disabled'})
+                if not data.get('selected_store_id') and os.getenv('CONNECTOR_ENABLED','false').lower()!='true':return self.send(503,{'error':'connector_disabled'})
                 client=hashlib.sha256(self.client_address[0].encode()).hexdigest();now=time.time()
                 with RATE_LOCK:
                     RATE[client]=[t for t in RATE.get(client,[]) if now-t<60]
@@ -278,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
                         location=RESULTS.get(item['search_id'])['payload'].get('location',{})
                         request=RESULTS.get(item['search_id']).get('request_location',{})
                         if PLANNER:PLANNER.promote(location,[item])
-                        if location.get('requested_zip') and item.get('query') and not request.get('address') and not request.get('coordinates'):INGESTOR.observe(location['requested_zip'],[item['query']],item.get('retailer',''))
+                        if location.get('requested_zip') and item.get('query') and not request.get('address') and not request.get('coordinates') and not request.get('selected_store_id'):INGESTOR.observe(location['requested_zip'],[item['query']],item.get('retailer',''))
                 return self.send(200,{'items':selected,'item_count':sum(i['quantity'] for i in selected),'subtotal':float(sum((Decimal(str(i['line_total'])) for i in selected),Decimal('0')).quantize(Decimal('0.01'))),'currency':'USD','cart_updated':False,'provider_cart_updated':False,'location_verified':all(i['location_verified'] for i in selected) if selected else False,'message':'Local app cart validated. Taxes, fees, and provider cart are not included.'})
             if self.path=='/api/v1/select':
                 result=RESULTS.get(data.get('search_id',''))
@@ -293,8 +308,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path!='/api/v1/search': return self.send(404,{'error':'not_found'})
             if 'providers' in data:return self.send(422,{'error':'invalid_request','message':'Use /api/v1/compare to select providers.'})
             z,qs,store,flag=validate(data)
-            if INGESTOR and data.get('mode')!='cache_only' and not current_location(z).get('address') and not current_location(z).get('coordinates'):INGESTOR.observe(z,qs,store)
-            if os.getenv('CONNECTOR_ENABLED','false').lower()!='true': return self.send(503,{'error':'connector_disabled','message':'Browser connector is not enabled on this instance.','items':[]})
+            if INGESTOR and data.get('mode')!='cache_only' and not current_location(z).get('address') and not current_location(z).get('coordinates') and not data.get('selected_store_id'):INGESTOR.observe(z,qs,store)
+            if not data.get('selected_store_id') and os.getenv('CONNECTOR_ENABLED','false').lower()!='true': return self.send(503,{'error':'connector_disabled','message':'Browser connector is not enabled on this instance.','items':[]})
             if len(RATE)>1000: RATE.clear()
             client=hashlib.sha256(self.client_address[0].encode()).hexdigest()
             RATE[client]=[t for t in RATE.get(client,[]) if now-t<60]

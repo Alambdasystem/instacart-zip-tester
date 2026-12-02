@@ -11,6 +11,7 @@ import re
 import socket
 import threading
 import time
+from decimal import Decimal
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -232,8 +233,12 @@ class CheckoutSessions:
             if not isinstance(item_id, str) or item_id not in products or type(quantity) is not int or not 1 <= quantity <= 99 or item_id in seen:
                 raise CheckoutError('invalid_selection', 'A selected X-Byte product or quantity is invalid.', 422)
             item = products[item_id]
-            if item.get('source_provider') != 'xbyte_foodspark':
-                raise CheckoutError('xbyte_source_required', 'Northfork checkout requires products returned by X-Byte grocery search.', 409)
+            if item.get('source_provider') not in ('xbyte_foodspark', 'northfork'):
+                raise CheckoutError('xbyte_source_required', 'Northfork checkout requires products returned by Xbyte or Northfork search.', 409)
+            if item.get('source_provider') == 'northfork' and (
+                    str(item.get('provider_location_id')) != store_id
+                    or item.get('northfork_provider') != store_provider):
+                raise CheckoutError('store_mismatch', 'Keep Northfork products in the selected search store.', 409)
             item_retailer = self._text(item.get('retailer'))
             if not item_retailer or (retailer is not None and retailer.casefold() != item_retailer.casefold()):
                 raise CheckoutError('mixed_retailers', 'Select X-Byte products from one retailer for checkout.', 409)
@@ -267,7 +272,21 @@ class CheckoutSessions:
             item = line['item']
             name = ' '.join(x for x in (self._text(item.get('brand')), self._text(item.get('name')), self._text(item.get('size'))) if x)
             ingredients.append({'name': name})
-        response = client.resolve(store, ingredients)
+        sources = {line['item'].get('source_provider') for line in chosen}
+        if len(sources) != 1:
+            raise CheckoutError('mixed_sources', 'Resolve one search source at a time.', 409)
+        if sources == {'northfork'}:
+            # These SKU/price observations already came from this exact Northfork
+            # store and remain protected by the original server quote expiry.
+            response = {'data': {'store': {'identifier': store_id, 'provider': store_provider},
+                'ingredients': [{'products': [{
+                    'external_id': line['item']['external_id'], 'name': line['item']['name'],
+                    'price': int(Decimal(str(line['item']['price'])) * 100), 'currency_code': line['item']['currency'],
+                    'size': line['item'].get('size'), 'quantity': line['quantity'], 'in_stock': True,
+                    'image_url': line['item'].get('image_url'), 'pdp_url': line['item'].get('url')
+                }]} for line in chosen]}}
+        else:
+            response = client.resolve(store, ingredients)
         resolved = response.get('data')
         if not isinstance(resolved, dict) or not isinstance(resolved.get('ingredients'), list):
             raise CheckoutError('invalid_provider_response', 'Northfork did not return resolved checkout products.', 502)
@@ -287,20 +306,20 @@ class CheckoutSessions:
             for product in ingredient['products'][:20]:
                 if not isinstance(product, dict):
                     continue
-                product_id = product.get('external_id') or product.get('id')
+                product_id = (product.get('item_id') if store_provider == 'walmart' else None) or product.get('external_id')
                 if not isinstance(product_id, (str, int)) or isinstance(product_id, bool) or not str(product_id).strip():
                     continue
-                candidates.append({key: product[key] for key in ('id', 'external_id', 'name', 'brand', 'price', 'currency_code', 'size', 'unit_of_size', 'quantity', 'in_stock', 'pdp_url', 'image_url') if key in product})
+                candidates.append({**{key: product[key] for key in ('id', 'name', 'brand', 'price', 'currency_code', 'size', 'unit_of_size', 'quantity', 'in_stock', 'pdp_url', 'image_url') if key in product}, 'external_id': str(product_id)})
             resolved_lines.append({'item_id': selected['item_id'], 'source_product': {
                 'name': selected['item'].get('name'), 'brand': selected['item'].get('brand'), 'size': selected['item'].get('size'),
-                'source_provider': 'xbyte_foodspark'}, 'quantity': selected['quantity'], 'candidates': candidates,
+                'source_provider': selected['item']['source_provider']}, 'quantity': selected['quantity'], 'candidates': candidates,
                 'recommended_product_id': (candidates[0].get('external_id') or candidates[0].get('id')) if candidates else None})
 
         checkout_id = 'co-' + __import__('uuid').uuid4().hex
         with self._lock:
             self.sessions[checkout_id] = {'created': self.clock(), 'zip': zip_code, 'store': safe_store(store, zip_code),
                 'lines': resolved_lines,
-                'products': {str(p.get('external_id') or p.get('id')): p for row in resolved['ingredients'] for p in row.get('products', []) if isinstance(p, dict) and (p.get('external_id') or p.get('id'))},
+                'products': {p['external_id']: p for row in resolved_lines for p in row['candidates']},
                 'status': 'resolved'}
         return {'checkout_id': checkout_id, 'status': 'products_resolved', 'store': safe_store(store, zip_code),
                 'lines': resolved_lines, 'expires_in': self.TTL_SECONDS, 'cart_updated': False}
@@ -327,7 +346,7 @@ class CheckoutSessions:
             if type(quantity) is not int or not 1 <= quantity <= 99:
                 raise CheckoutError('invalid_selection', 'Quantity must be an integer from 1 to 99.', 422)
             product_id = str(product_id)
-            if product_id not in session['products']:
+            if product_id not in {p['external_id'] for p in expected[item_id]['candidates']}:
                 raise CheckoutError('invalid_selection', 'The Northfork product was not returned for this checkout.', 422)
             pairs.append((product_id, quantity))
             seen.add(item_id)

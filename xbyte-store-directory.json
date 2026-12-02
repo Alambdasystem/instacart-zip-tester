@@ -1,0 +1,1015 @@
+{
+  "source_provider": "xbyte_foodspark",
+  "source_kind": "vendor_directory",
+  "supplied_on": "2026-11-26",
+  "stores": [
+    {
+      "identifier": "748",
+      "name": "Schnucks 11th Street",
+      "retailer_key": "schnucks",
+      "address": "3134 11th Street",
+      "city": "Rockford",
+      "state": "IL",
+      "zip": "61109"
+    },
+    {
+      "identifier": "754",
+      "name": "Schnucks Rockford Plaza",
+      "retailer_key": "schnucks",
+      "address": "2642 Charles St",
+      "city": "Rockford",
+      "state": "IL",
+      "zip": "61108"
+    },
+    {
+      "identifier": "747",
+      "name": "Schnucks Cherry Valley",
+      "retailer_key": "schnucks",
+      "address": "2206 Barnes Blvd",
+      "city": "Rockford",
+      "state": "IL",
+      "zip": "61112"
+    },
+    {
+      "identifier": "750",
+      "name": "Schnucks East State",
+      "retailer_key": "schnucks",
+      "address": "6410 E. State St.",
+      "city": "Rockford",
+      "state": "IL",
+      "zip": "61108"
+    },
+    {
+      "identifier": "753",
+      "name": "Schnucks Loves Park",
+      "retailer_key": "schnucks",
+      "address": "1810 Harlem",
+      "city": "Loves Park",
+      "state": "IL",
+      "zip": "61111"
+    },
+    {
+      "identifier": "756",
+      "name": "Schnucks Roscoe",
+      "retailer_key": "schnucks",
+      "address": "4860 Hononegah Road",
+      "city": "Roscoe",
+      "state": "IL",
+      "zip": "61073"
+    },
+    {
+      "identifier": "749",
+      "name": "Schnucks Dekalb",
+      "retailer_key": "schnucks",
+      "address": "975 South Annie Glidden Rd.",
+      "city": "Dekalb",
+      "state": "IL",
+      "zip": "60115"
+    },
+    {
+      "identifier": "741",
+      "name": "Schnucks Knoxville Crossing",
+      "retailer_key": "schnucks",
+      "address": "10405 N Centerway Dr.",
+      "city": "Peoria",
+      "state": "IL",
+      "zip": "61615"
+    },
+    {
+      "identifier": "721",
+      "name": "Schnucks Peoria",
+      "retailer_key": "schnucks",
+      "address": "4800 N University",
+      "city": "Peoria",
+      "state": "IL",
+      "zip": "61614"
+    },
+    {
+      "identifier": "729",
+      "name": "Schnucks Normal",
+      "retailer_key": "schnucks",
+      "address": "1750 Bradford Lane",
+      "city": "Normal",
+      "state": "IL",
+      "zip": "61761"
+    },
+    {
+      "identifier": "724",
+      "name": "Schnucks Pekin",
+      "retailer_key": "schnucks",
+      "address": "1001 Court St",
+      "city": "Pekin",
+      "state": "IL",
+      "zip": "61554"
+    },
+    {
+      "identifier": "706",
+      "name": "Schnucks Bloomington",
+      "retailer_key": "schnucks",
+      "address": "1701 E Empire St",
+      "city": "Bloomington",
+      "state": "IL",
+      "zip": "61704"
+    },
+    {
+      "identifier": "709",
+      "name": "Schnucks Mahomet",
+      "retailer_key": "schnucks",
+      "address": "202 Eastwood Dr",
+      "city": "Mahomet",
+      "state": "IL",
+      "zip": "61853"
+    },
+    {
+      "identifier": "707",
+      "name": "Schnucks Champaign",
+      "retailer_key": "schnucks",
+      "address": "109 N. Mattis Rd",
+      "city": "Champaign",
+      "state": "IL",
+      "zip": "61821"
+    },
+    {
+      "identifier": "720",
+      "name": "Schnucks Urbana",
+      "retailer_key": "schnucks",
+      "address": "200 N Vine St",
+      "city": "Urbana",
+      "state": "IL",
+      "zip": "61802"
+    },
+    {
+      "identifier": "730",
+      "name": "Schnucks Savoy",
+      "retailer_key": "schnucks",
+      "address": "1301 Savoy Plaza Center",
+      "city": "Savoy",
+      "state": "IL",
+      "zip": "61874"
+    },
+    {
+      "identifier": "718",
+      "name": "Schnucks Sangamon",
+      "retailer_key": "schnucks",
+      "address": "1911 Sangamon Ave, E",
+      "city": "Springfield",
+      "state": "IL",
+      "zip": "62702"
+    },
+    {
+      "identifier": "717",
+      "name": "Schnucks Montvale",
+      "retailer_key": "schnucks",
+      "address": "2801 Chatham Rd",
+      "city": "Springfield",
+      "state": "IL",
+      "zip": "62704"
+    },
+    {
+      "identifier": "178",
+      "name": "Schnucks Bethalto",
+      "retailer_key": "schnucks",
+      "address": "72 Airport Plaza",
+      "city": "Bethalto",
+      "state": "IL",
+      "zip": "62010"
+    },
+    {
+      "identifier": "146",
+      "name": "Schnucks Alton",
+      "retailer_key": "schnucks",
+      "address": "2811 Homer Adams Pkwy",
+      "city": "Alton",
+      "state": "IL",
+      "zip": "62002"
+    },
+    {
+      "identifier": "269",
+      "name": "Schnucks Godfrey",
+      "retailer_key": "schnucks",
+      "address": "2712 Godfrey",
+      "city": "Godfrey",
+      "state": "IL",
+      "zip": "62035"
+    },
+    {
+      "identifier": "224",
+      "name": "Schnucks Wood River",
+      "retailer_key": "schnucks",
+      "address": "1900 East Edwardsville Road",
+      "city": "Wood River",
+      "state": "IL",
+      "zip": "62095"
+    },
+    {
+      "identifier": "229",
+      "name": "Schnucks Edwardsville",
+      "retailer_key": "schnucks",
+      "address": "2222 Troy Rd",
+      "city": "Edwardsville",
+      "state": "IL",
+      "zip": "62025"
+    },
+    {
+      "identifier": "198",
+      "name": "Schnucks Cross Keys",
+      "retailer_key": "schnucks",
+      "address": "13987 New Halls Ferry Rd",
+      "city": "Florissant",
+      "state": "MO",
+      "zip": "63033"
+    },
+    {
+      "identifier": "276",
+      "name": "Schnucks Shackelford",
+      "retailer_key": "schnucks",
+      "address": "1160 Shackelford",
+      "city": "Florissant",
+      "state": "MO",
+      "zip": "63031"
+    },
+    {
+      "identifier": "206",
+      "name": "Schnucks Charbonier",
+      "retailer_key": "schnucks",
+      "address": "2183 Charbonier Road",
+      "city": "Florissant",
+      "state": "MO",
+      "zip": "63031"
+    },
+    {
+      "identifier": "216",
+      "name": "Schnucks Sierra Vista",
+      "retailer_key": "schnucks",
+      "address": "1589 Sierra Vista Plaza",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63138"
+    },
+    {
+      "identifier": "101",
+      "name": "Schnucks Florissant",
+      "retailer_key": "schnucks",
+      "address": "8200 N Lindbergh",
+      "city": "Florissant",
+      "state": "MO",
+      "zip": "63031"
+    },
+    {
+      "identifier": "184",
+      "name": "Schnucks Grandview",
+      "retailer_key": "schnucks",
+      "address": "74 Grandview Plaza",
+      "city": "Florissant",
+      "state": "MO",
+      "zip": "63033"
+    },
+    {
+      "identifier": "288",
+      "name": "Schnucks Granite City",
+      "retailer_key": "schnucks",
+      "address": "3100 Madison Ave",
+      "city": "Granite City",
+      "state": "IL",
+      "zip": "62040"
+    },
+    {
+      "identifier": "119",
+      "name": "Schnucks Collinsville",
+      "retailer_key": "schnucks",
+      "address": "501 Beltline Rd",
+      "city": "Collinsville",
+      "state": "IL",
+      "zip": "62234"
+    },
+    {
+      "identifier": "233",
+      "name": "Schnucks Ferguson",
+      "retailer_key": "schnucks",
+      "address": "49 Florissant Road",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63135"
+    },
+    {
+      "identifier": "176",
+      "name": "Schnucks Lindenwood",
+      "retailer_key": "schnucks",
+      "address": "1900 First Capitol Dr",
+      "city": "St. Charles",
+      "state": "MO",
+      "zip": "63301"
+    },
+    {
+      "identifier": "145",
+      "name": "Schnucks Westfall Plaza",
+      "retailer_key": "schnucks",
+      "address": "8037 West Florissant Avenue",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63136"
+    },
+    {
+      "identifier": "111",
+      "name": "Schnucks Zumbehl",
+      "retailer_key": "schnucks",
+      "address": "1950 Zumbehl Road",
+      "city": "St. Charles",
+      "state": "MO",
+      "zip": "63303"
+    },
+    {
+      "identifier": "191",
+      "name": "Schnucks Bridgeton ",
+      "retailer_key": "schnucks",
+      "address": "11253 St. Charles Rock Road",
+      "city": "Bridgeton",
+      "state": "MO",
+      "zip": "63044"
+    },
+    {
+      "identifier": "110",
+      "name": "Schnucks Mid Rivers",
+      "retailer_key": "schnucks",
+      "address": "577 Mid Rivers Mall Drive",
+      "city": "St. Peters",
+      "state": "MO",
+      "zip": "63376"
+    },
+    {
+      "identifier": "129",
+      "name": "Schnucks O'Fallon",
+      "retailer_key": "schnucks",
+      "address": "8660 Veterans Memorial Parkway",
+      "city": "O'Fallon",
+      "state": "MO",
+      "zip": "63366"
+    },
+    {
+      "identifier": "231",
+      "name": "Schnucks St John",
+      "retailer_key": "schnucks",
+      "address": "9070 St. Charles Rock Road",
+      "city": "St. John",
+      "state": "MO",
+      "zip": "63114"
+    },
+    {
+      "identifier": "113",
+      "name": "Schnucks City Plaza",
+      "retailer_key": "schnucks",
+      "address": "3431 Union Blvd",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63115"
+    },
+    {
+      "identifier": "228",
+      "name": "Schnucks Harvester Square",
+      "retailer_key": "schnucks",
+      "address": "60 Harvester Square",
+      "city": "St. Charles",
+      "state": "MO",
+      "zip": "63303"
+    },
+    {
+      "identifier": "138",
+      "name": "Schnucks Harvester",
+      "retailer_key": "schnucks",
+      "address": "Plaza Ninety-Four Dr",
+      "city": "St Peters",
+      "state": "MO",
+      "zip": "63376"
+    },
+    {
+      "identifier": "117",
+      "name": "Schnucks Dorsett",
+      "retailer_key": "schnucks",
+      "address": "2030 Dorsett Rd",
+      "city": "Maryland Heights",
+      "state": "MO",
+      "zip": "63043"
+    },
+    {
+      "identifier": "141",
+      "name": "Schnucks Overland",
+      "retailer_key": "schnucks",
+      "address": "9074 Overland Plaza",
+      "city": "Overland",
+      "state": "MO",
+      "zip": "63114"
+    },
+    {
+      "identifier": "725",
+      "name": "Schnucks Wentzville Crossing",
+      "retailer_key": "schnucks",
+      "address": "1960 Wentzville Parkway",
+      "city": "Wentzville",
+      "state": "MO",
+      "zip": "63385"
+    },
+    {
+      "identifier": "124",
+      "name": "Schnucks Cottleville ",
+      "retailer_key": "schnucks",
+      "address": "6083 Mid Rivers Mall Dr",
+      "city": "St. Charles",
+      "state": "MO",
+      "zip": "63304"
+    },
+    {
+      "identifier": "135",
+      "name": "Schnucks Lake Saint Louis",
+      "retailer_key": "schnucks",
+      "address": "101 Civic Center Drive",
+      "city": "Lake St. Louis",
+      "state": "MO",
+      "zip": "63367"
+    },
+    {
+      "identifier": "123",
+      "name": "Schnucks Dardenne Crossing",
+      "retailer_key": "schnucks",
+      "address": "3029 Highway K",
+      "city": "O'Fallon",
+      "state": "MO",
+      "zip": "63368"
+    },
+    {
+      "identifier": "125",
+      "name": "Schnucks University City",
+      "retailer_key": "schnucks",
+      "address": "6920 Olive Blvd",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63130"
+    },
+    {
+      "identifier": "213",
+      "name": "Schnucks Town Square",
+      "retailer_key": "schnucks",
+      "address": "7909 Highway N",
+      "city": "Dardenne Prairie",
+      "state": "MO",
+      "zip": "63368"
+    },
+    {
+      "identifier": "227",
+      "name": "Schnucks Lindell",
+      "retailer_key": "schnucks",
+      "address": "4171 Lindell Blvd",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63108"
+    },
+    {
+      "identifier": "177",
+      "name": "Schnucks Seven Hills",
+      "retailer_key": "schnucks",
+      "address": "907 East Hwy 50",
+      "city": "O'Fallon",
+      "state": "IL",
+      "zip": "62269"
+    },
+    {
+      "identifier": "144",
+      "name": "Schnucks Fairview Heights",
+      "retailer_key": "schnucks",
+      "address": "625 Lincoln Hwy",
+      "city": "Fairview Heights",
+      "state": "IL",
+      "zip": "62208"
+    },
+    {
+      "identifier": "301",
+      "name": "Schnucks Downtown",
+      "retailer_key": "schnucks",
+      "address": "315 North 9th Street",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63101"
+    },
+    {
+      "identifier": "102",
+      "name": "Schnucks Creve Coeur",
+      "retailer_key": "schnucks",
+      "address": "10650 Olive Blvd",
+      "city": "Creve Coeur",
+      "state": "MO",
+      "zip": "63141"
+    },
+    {
+      "identifier": "733",
+      "name": "Schnucks Centralia",
+      "retailer_key": "schnucks",
+      "address": "1129 W. Broadway",
+      "city": "Centralia",
+      "state": "IL",
+      "zip": "62801"
+    },
+    {
+      "identifier": "188",
+      "name": "Schnucks Ladue",
+      "retailer_key": "schnucks",
+      "address": "8867 Ladue Rd",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63124"
+    },
+    {
+      "identifier": "219",
+      "name": "Schnucks Monticello",
+      "retailer_key": "schnucks",
+      "address": "3740 Monticello Plaza Drive",
+      "city": "O'Fallon",
+      "state": "MO",
+      "zip": "63368"
+    },
+    {
+      "identifier": "116",
+      "name": "Schnucks Mason",
+      "retailer_key": "schnucks",
+      "address": "12756 Olive Blvd",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63141"
+    },
+    {
+      "identifier": "272",
+      "name": "Schnucks Richmond Center",
+      "retailer_key": "schnucks",
+      "address": "6600 Clayton Rd",
+      "city": "Clayton",
+      "state": "MO",
+      "zip": "63117"
+    },
+    {
+      "identifier": "180",
+      "name": "Schnucks Lindbergh",
+      "retailer_key": "schnucks",
+      "address": "10275 Clayton Rd",
+      "city": "Ladue",
+      "state": "MO",
+      "zip": "63124"
+    },
+    {
+      "identifier": "149",
+      "name": "Schnucks Arsenal",
+      "retailer_key": "schnucks",
+      "address": "5055 Arsenal",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63139"
+    },
+    {
+      "identifier": "225",
+      "name": "Schnucks Maplewood",
+      "retailer_key": "schnucks",
+      "address": "7355 Manchester",
+      "city": "Maplewood",
+      "state": "MO",
+      "zip": "63143"
+    },
+    {
+      "identifier": "143",
+      "name": "Schnucks South City",
+      "retailer_key": "schnucks",
+      "address": "3430 S. Grand",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63118"
+    },
+    {
+      "identifier": "133",
+      "name": "Schnucks Chesterfield",
+      "retailer_key": "schnucks",
+      "address": "141 Hilltown Village",
+      "city": "Chesterfield",
+      "state": "MO",
+      "zip": "63017"
+    },
+    {
+      "identifier": "104",
+      "name": "Schnucks Brentwood",
+      "retailer_key": "schnucks",
+      "address": "8800 Manchester",
+      "city": "Brentwood",
+      "state": "MO",
+      "zip": "63144"
+    },
+    {
+      "identifier": "120",
+      "name": "Schnucks Swansea",
+      "retailer_key": "schnucks",
+      "address": "2665 North Illinois St",
+      "city": "Swansea",
+      "state": "IL",
+      "zip": "62221"
+    },
+    {
+      "identifier": "258",
+      "name": "Schnucks Hampton Village",
+      "retailer_key": "schnucks",
+      "address": "60 Hampton Village Plaza",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63109"
+    },
+    {
+      "identifier": "710",
+      "name": "Schnucks Warrenton",
+      "retailer_key": "schnucks",
+      "address": "499 East Veterans Memorial Pkwy",
+      "city": "Warrenton",
+      "state": "MO",
+      "zip": "63383"
+    },
+    {
+      "identifier": "115",
+      "name": "Schnucks Belleville West",
+      "retailer_key": "schnucks",
+      "address": "5720 N Belt W",
+      "city": "Belleville",
+      "state": "IL",
+      "zip": "62226"
+    },
+    {
+      "identifier": "139",
+      "name": "Schnucks Kirkwood",
+      "retailer_key": "schnucks",
+      "address": "10233 Manchester",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63122"
+    },
+    {
+      "identifier": "148",
+      "name": "Schnucks Cahokia",
+      "retailer_key": "schnucks",
+      "address": "1615 Camp Jackson",
+      "city": "Cahokia",
+      "state": "IL",
+      "zip": "62206"
+    },
+    {
+      "identifier": "142",
+      "name": "Schnucks Woods Mill",
+      "retailer_key": "schnucks",
+      "address": "1060 Woods Mill Rd",
+      "city": "Town And Country",
+      "state": "MO",
+      "zip": "63017"
+    },
+    {
+      "identifier": "205",
+      "name": "Schnucks Carlyle Ave",
+      "retailer_key": "schnucks",
+      "address": "800 Carlyle Avenue",
+      "city": "Belleville",
+      "state": "IL",
+      "zip": "62221"
+    },
+    {
+      "identifier": "209",
+      "name": "Schnucks Des Peres",
+      "retailer_key": "schnucks",
+      "address": "12332 Manchester Road",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63131"
+    },
+    {
+      "identifier": "136",
+      "name": "Schnucks Webster Groves",
+      "retailer_key": "schnucks",
+      "address": "8650 Big Bend",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63119"
+    },
+    {
+      "identifier": "107",
+      "name": "Schnucks Gravois",
+      "retailer_key": "schnucks",
+      "address": "7450 Hampton Ave",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63109"
+    },
+    {
+      "identifier": "192",
+      "name": "Schnucks Loughborough",
+      "retailer_key": "schnucks",
+      "address": "1020 Loughborough",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63111"
+    },
+    {
+      "identifier": "174",
+      "name": "Schnucks Kehrs Mill",
+      "retailer_key": "schnucks",
+      "address": "2511 Kehrs Mill Road",
+      "city": "Ballwin",
+      "state": "MO",
+      "zip": "63017"
+    },
+    {
+      "identifier": "137",
+      "name": "Schnucks Affton",
+      "retailer_key": "schnucks",
+      "address": "10070 Gravois",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63123"
+    },
+    {
+      "identifier": "266",
+      "name": "Schnucks Crestwood",
+      "retailer_key": "schnucks",
+      "address": "9540 Watson Rd",
+      "city": "Crestwood",
+      "state": "MO",
+      "zip": "63126"
+    },
+    {
+      "identifier": "218",
+      "name": "Schnucks Lemay",
+      "retailer_key": "schnucks",
+      "address": "1032 Lemay Ferry Road",
+      "city": "Lemay",
+      "state": "MO",
+      "zip": "63125"
+    },
+    {
+      "identifier": "106",
+      "name": "Schnucks Ballwin",
+      "retailer_key": "schnucks",
+      "address": "15425 Manchester",
+      "city": "Ballwin",
+      "state": "MO",
+      "zip": "63011"
+    },
+    {
+      "identifier": "173",
+      "name": "Schnucks Twin Oaks",
+      "retailer_key": "schnucks",
+      "address": "1393 Big Bend, Suite 1",
+      "city": "Ballwin",
+      "state": "MO",
+      "zip": "63021"
+    },
+    {
+      "identifier": "193",
+      "name": "Schnucks Concord Village",
+      "retailer_key": "schnucks",
+      "address": "5434 Southfield Center",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63123"
+    },
+    {
+      "identifier": "121",
+      "name": "Schnucks Wildwood",
+      "retailer_key": "schnucks",
+      "address": "16580 Manchester",
+      "city": "Wildwood",
+      "state": "MO",
+      "zip": "63040"
+    },
+    {
+      "identifier": "212",
+      "name": "Schnucks Fenton",
+      "retailer_key": "schnucks",
+      "address": "45 Gravois Bluffs Plaza Drive",
+      "city": "Fenton",
+      "state": "MO",
+      "zip": "63026"
+    },
+    {
+      "identifier": "105",
+      "name": "Schnucks Butler Hill",
+      "retailer_key": "schnucks",
+      "address": "4333 Butler Hill",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63128"
+    },
+    {
+      "identifier": "118",
+      "name": "Schnucks Telegraph",
+      "retailer_key": "schnucks",
+      "address": "5519 Oakville Shopping Ctr",
+      "city": "St. Louis",
+      "state": "MO",
+      "zip": "63129"
+    },
+    {
+      "identifier": "244",
+      "name": "Schnucks Market Place",
+      "retailer_key": "schnucks",
+      "address": "1000 Columbia Centre Dr",
+      "city": "Columbia",
+      "state": "IL",
+      "zip": "62236"
+    },
+    {
+      "identifier": "196",
+      "name": "Schnucks Eureka Pointe",
+      "retailer_key": "schnucks",
+      "address": "245 East 5th St.",
+      "city": "Eureka",
+      "state": "MO",
+      "zip": "63025"
+    },
+    {
+      "identifier": "122",
+      "name": "Schnucks Dillon",
+      "retailer_key": "schnucks",
+      "address": "20 Dillon Plaza Dr",
+      "city": "High Ridge",
+      "state": "MO",
+      "zip": "63049"
+    },
+    {
+      "identifier": "237",
+      "name": "Schnucks Water Tower",
+      "retailer_key": "schnucks",
+      "address": "1253 Water Tower Road",
+      "city": "Arnold",
+      "state": "MO",
+      "zip": "63010"
+    },
+    {
+      "identifier": "127",
+      "name": "Schnucks Richardson Road",
+      "retailer_key": "schnucks",
+      "address": "3900 Vogel Rd",
+      "city": "Arnold",
+      "state": "MO",
+      "zip": "63010"
+    },
+    {
+      "identifier": "243",
+      "name": "Schnucks Waterloo",
+      "retailer_key": "schnucks",
+      "address": "150 Waterloo Commons Drive",
+      "city": "Waterloo",
+      "state": "IL",
+      "zip": "62298"
+    },
+    {
+      "identifier": "719",
+      "name": "Schnucks Washington",
+      "retailer_key": "schnucks",
+      "address": "2073 Washington Crossing",
+      "city": "Washington",
+      "state": "MO",
+      "zip": "63090"
+    },
+    {
+      "identifier": "371",
+      "name": "Schnucks Union",
+      "retailer_key": "schnucks",
+      "address": "401 Central Avenue",
+      "city": "Union",
+      "state": "MO",
+      "zip": "63084"
+    },
+    {
+      "identifier": "715",
+      "name": "Schnucks Battle Crossing",
+      "retailer_key": "schnucks",
+      "address": "5410 Clark Lane",
+      "city": "Columbia",
+      "state": "MO",
+      "zip": "65202"
+    },
+    {
+      "identifier": "307",
+      "name": "Schnucks Providence",
+      "retailer_key": "schnucks",
+      "address": "111 S. PROVIDENCE RD",
+      "city": "Columbia",
+      "state": "MO",
+      "zip": "65203"
+    },
+    {
+      "identifier": "714",
+      "name": "Schnucks Columbia",
+      "retailer_key": "schnucks",
+      "address": "1400 Forum Blvd",
+      "city": "Columbia",
+      "state": "MO",
+      "zip": "65203"
+    },
+    {
+      "identifier": "731",
+      "name": "Schnucks Festus",
+      "retailer_key": "schnucks",
+      "address": "1181 Gannon Plaza",
+      "city": "Festus",
+      "state": "MO",
+      "zip": "63028"
+    },
+    {
+      "identifier": "742",
+      "name": "Schnucks Darmstadt",
+      "retailer_key": "schnucks",
+      "address": "600 E. Boonville New Harmony Rd.",
+      "city": "Evansville",
+      "state": "IN",
+      "zip": "47725"
+    },
+    {
+      "identifier": "332",
+      "name": "Schnucks Oak Grove Village",
+      "retailer_key": "schnucks",
+      "address": "375 S HIGHWAY 185",
+      "city": "Sullivan",
+      "state": "MO",
+      "zip": "63080"
+    },
+    {
+      "identifier": "726",
+      "name": "Schnucks Jefferson City",
+      "retailer_key": "schnucks",
+      "address": "1801 Missouri Blvd",
+      "city": "Jefferson City",
+      "state": "MO",
+      "zip": "65109"
+    },
+    {
+      "identifier": "704",
+      "name": "Schnucks Evansville North",
+      "retailer_key": "schnucks",
+      "address": "3700 First Ave",
+      "city": "Evansville",
+      "state": "IN",
+      "zip": "47710"
+    },
+    {
+      "identifier": "728",
+      "name": "Schnucks Green River",
+      "retailer_key": "schnucks",
+      "address": "3501 North Green River Road",
+      "city": "Evansville",
+      "state": "IN",
+      "zip": "47715"
+    },
+    {
+      "identifier": "705",
+      "name": "Schnucks Evansville West",
+      "retailer_key": "schnucks",
+      "address": "4500 West Lloyd Expwy",
+      "city": "Evansville",
+      "state": "IN",
+      "zip": "47712"
+    },
+    {
+      "identifier": "708",
+      "name": "Schnucks Lawndale",
+      "retailer_key": "schnucks",
+      "address": "5000 Washington Ave",
+      "city": "Evansville",
+      "state": "IN",
+      "zip": "47715"
+    },
+    {
+      "identifier": "744",
+      "name": "Schnucks Newburgh",
+      "retailer_key": "schnucks",
+      "address": "8301 Bell Oaks Drive",
+      "city": "Newburgh",
+      "state": "IN",
+      "zip": "47630"
+    },
+    {
+      "identifier": "722",
+      "name": "Schnucks Carbondale",
+      "retailer_key": "schnucks",
+      "address": "915 W Main",
+      "city": "Carbondale",
+      "state": "IL",
+      "zip": "62901"
+    },
+    {
+      "identifier": "743",
+      "name": "Schnucks Farmington",
+      "retailer_key": "schnucks",
+      "address": "942 Valley Creek Drive",
+      "city": "Farmington",
+      "state": "MO",
+      "zip": "63640"
+    },
+    {
+      "identifier": "702",
+      "name": "Schnucks Cape Girardeau",
+      "retailer_key": "schnucks",
+      "address": "19 S Kingshighway",
+      "city": "Cape Girardeau",
+      "state": "MO",
+      "zip": "63703"
+    }
+  ]
+}

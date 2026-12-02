@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "InstaSearch API Contract",
-    "version": "0.14.0",
-    "description": "Public discovery prototype with isolated provider contexts and five-minute persistent exact snapshots. Search-job polling/cancellation requires the per-job bearer token; operator recovery requires server credentials. Quote tokens reset on restart. The local basket is app-owned; explicit Northfork checkout routes can hand selected products to the selected Northfork-enabled retailer cart, but never place orders. Requested ZIP, provider acknowledgment, store branch and delivery serviceability are distinct evidence levels. Optional v0.7 freshness scheduling preserves five-minute quote expiry. Catalog descriptions remain browsable with expired prices explicitly labeled; background refresh never renews an existing search_id. Cache-only never schedules refresh. Provider tests add isolated, explicitly selected X-Byte/FoodSpark and Northfork reads plus synthetic Actowiz schema fixtures. They never fall back or issue shopping quotes. Live tests require a dedicated token, enable flag and separate persistent read allowance. MealMe/Satsuma and the Vercel Kroger/Square adapters are retired. Normal shopping search prefers X-Byte/FoodSpark only with configured server access, a retailer slug and a full address; otherwise it uses browser discovery. X-Byte errors never trigger fallback. Legacy comparison fetches through the browser but can reuse cached X-Byte observations with their original source provenance. Catalog all excludes retired sources. Explicit retired-provider selections return HTTP 410 provider_removed. Version 0.10.1 explicitly documents existing partial/cache-miss/job/savings and operational envelopes without changing their wire field types. /health is liveness; /ready checks storage only."
+    "version": "0.15.0",
+    "description": "Selected-store flow: GET /api/v1/stores combines the Xbyte-supplied Schnucks branch directory with live Northfork store candidates. Send selected_store_id on shopping search. Walmart and Target use Northfork; other selected retailers use Xbyte with a delivery address. Every explicit checkout uses Northfork. Existing calls without selected_store_id preserve legacy behavior. Public discovery prototype with isolated provider contexts and five-minute persistent exact snapshots. Search-job polling/cancellation requires the per-job bearer token; operator recovery requires server credentials. Quote tokens reset on restart. The local basket is app-owned; explicit Northfork checkout routes can hand selected products to the selected Northfork-enabled retailer cart, but never place orders. Requested ZIP, provider acknowledgment, store branch and delivery serviceability are distinct evidence levels. Optional v0.7 freshness scheduling preserves five-minute quote expiry. Catalog descriptions remain browsable with expired prices explicitly labeled; background refresh never renews an existing search_id. Cache-only never schedules refresh. Provider tests add isolated, explicitly selected X-Byte/FoodSpark and Northfork reads plus synthetic Actowiz schema fixtures. They never fall back or issue shopping quotes. Live tests require a dedicated token, enable flag and separate persistent read allowance. MealMe/Satsuma and the Vercel Kroger/Square adapters are retired. Normal shopping search prefers X-Byte/FoodSpark only with configured server access, a retailer slug and a full address; otherwise it uses browser discovery. X-Byte errors never trigger fallback. Legacy comparison fetches through the browser but can reuse cached X-Byte observations with their original source provenance. Catalog all excludes retired sources. Explicit retired-provider selections return HTTP 410 provider_removed. Version 0.10.1 explicitly documents existing partial/cache-miss/job/savings and operational envelopes without changing their wire field types. /health is liveness; /ready checks storage only."
   },
   "servers": [
     {
@@ -1937,6 +1937,17 @@
                     "description": "The provider identifier returned for the selected Northfork store."
                   }
                 }
+              },
+              "example": {
+                "search_id": "example-server-quote",
+                "store_provider": "target",
+                "store_id": "1509",
+                "lines": [
+                  {
+                    "item_id": "example-server-item",
+                    "quantity": 1
+                  }
+                ]
               }
             }
           }
@@ -2086,6 +2097,16 @@
                     }
                   }
                 }
+              },
+              "example": {
+                "checkout_id": "example-checkout",
+                "items": [
+                  {
+                    "item_id": "example-server-item",
+                    "product_id": "example-retailer-sku",
+                    "quantity": 1
+                  }
+                ]
               }
             }
           }
@@ -2165,6 +2186,67 @@
           },
           "429": {
             "description": "Checkout rate limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/stores": {
+      "get": {
+        "operationId": "discoverGroceryStores",
+        "tags": [
+          "Stores"
+        ],
+        "summary": "Combined store selection by ZIP",
+        "description": "Combines Xbyte vendor-directory branches for the exact ZIP with live nearby Northfork candidates. Keeps ambiguous branches distinct. Store provenance, requested ZIP and physical branch ZIP are separate. Partial results include provider_errors. Store discovery has a five-minute non-sliding cache.",
+        "parameters": [
+          {
+            "name": "zip",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{5}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Combined candidates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreDiscoveryResponse"
+                },
+                "example": {
+                  "status": "ok",
+                  "zip": "63129",
+                  "stores": [],
+                  "provider_errors": [],
+                  "sources": [
+                    {
+                      "provider": "xbyte_foodspark",
+                      "mode": "vendor_directory",
+                      "supplied_on": "2026-11-26"
+                    },
+                    {
+                      "provider": "northfork",
+                      "mode": "live"
+                    }
+                  ],
+                  "cache": {
+                    "hit": false,
+                    "age_seconds": 0
+                  },
+                  "delivery_serviceability_verified": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid ZIP"
+          },
+          "429": {
+            "description": "Discovery rate limit"
           }
         }
       }
@@ -2423,6 +2505,15 @@
               "string",
               "null"
             ]
+          },
+          "selected_store_id": {
+            "type": "string"
+          },
+          "external_id": {
+            "type": "string"
+          },
+          "northfork_provider": {
+            "type": "string"
           }
         },
         "required": [
@@ -2606,6 +2697,12 @@
             ],
             "default": "auto",
             "description": "auto reuses fresh exact snapshots and fetches misses; cache_only never fetches/schedules refresh; refresh asks for a fresh snapshot (concurrent refreshes may coalesce). On this synchronous route, legacy live and catalog are cache-first aliases of auto. Only /compare mode=catalog is stored discovery-only."
+          },
+          "selected_store_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "selection_id returned by GET /api/v1/stores for the requested ZIP. Partitions cached products by selected branch and selects the supplier."
           }
         },
         "anyOf": [
@@ -2628,7 +2725,7 @@
             }
           }
         ],
-        "description": "One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1–10000 UTF-8 JSON bytes.",
+        "description": "With selected_store_id, Walmart/Target search uses Northfork; other stores use Xbyte and require a delivery address. One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1–10000 UTF-8 JSON bytes.",
         "additionalProperties": false,
         "allOf": [
           {
@@ -3358,6 +3455,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "selected_store": {
+            "$ref": "#/components/schemas/SelectedStore"
           }
         },
         "required": [
@@ -4819,7 +4919,8 @@
         "type": "string",
         "enum": [
           "xbyte_foodspark",
-          "instacart_browser"
+          "instacart_browser",
+          "northfork"
         ],
         "description": "Actual shopping fetch transport, independent of the legacy instacart cache/provider namespace."
       },
@@ -4929,6 +5030,12 @@
             ],
             "default": "auto",
             "description": "Jobs reject legacy live/catalog modes. Each accepted creation is rate-limited even for cache_only."
+          },
+          "selected_store_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "selection_id returned by GET /api/v1/stores for the requested ZIP. Partitions cached products by selected branch and selects the supplier."
           }
         },
         "anyOf": [
@@ -4951,7 +5058,7 @@
             }
           }
         ],
-        "description": "One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1–10000 UTF-8 JSON bytes.",
+        "description": "With selected_store_id, Walmart/Target search uses Northfork; other stores use Xbyte and require a delivery address. One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1–10000 UTF-8 JSON bytes.",
         "additionalProperties": false,
         "allOf": [
           {
@@ -5335,6 +5442,9 @@
           },
           "coverage_complete": {
             "const": false
+          },
+          "selected_store": {
+            "$ref": "#/components/schemas/SelectedStore"
           }
         },
         "required": [
@@ -6062,7 +6172,7 @@
             "const": false
           },
           "cart": {
-            "const": "local_app_only"
+            "const": "northfork_handoff"
           }
         },
         "required": [
@@ -7190,6 +7300,172 @@
             ]
           }
         ]
+      },
+      "SelectedStore": {
+        "type": "object",
+        "required": [
+          "selection_id",
+          "identifier",
+          "name",
+          "retailer_key",
+          "product_provider",
+          "checkout_provider",
+          "source_provider",
+          "source_kind",
+          "requested_zip"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retailer_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "zip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplied_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "selection_id": {
+            "type": "string"
+          },
+          "identifier": {
+            "type": "string"
+          },
+          "requested_zip": {
+            "type": "string",
+            "pattern": "^[0-9]{5}$"
+          },
+          "product_provider": {
+            "type": "string",
+            "enum": [
+              "northfork",
+              "xbyte_foodspark"
+            ]
+          },
+          "checkout_provider": {
+            "const": "northfork"
+          },
+          "store_branch_verified": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StoreDiscoveryResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "zip",
+          "stores",
+          "provider_errors",
+          "sources",
+          "cache",
+          "delivery_serviceability_verified"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "ok",
+              "partial"
+            ]
+          },
+          "zip": {
+            "type": "string"
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SelectedStore"
+            }
+          },
+          "provider_errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "provider",
+                "code"
+              ],
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "cache": {
+            "type": "object",
+            "properties": {
+              "hit": {
+                "type": "boolean"
+              },
+              "age_seconds": {
+                "type": "integer"
+              }
+            }
+          },
+          "delivery_serviceability_verified": {
+            "const": false
+          }
+        }
       }
     },
     "securitySchemes": {

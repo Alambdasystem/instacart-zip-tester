@@ -2,6 +2,10 @@
 
 The Docker application runs `api_server.py`: a grocery search API, retained catalog, bounded background queue, API workbench and local app cart. The current contract is **v0.11.0**. The original `server.py` remains a separate legacy link tester.
 
+## Selected-store flow
+
+`GET /api/v1/stores?zip=63129` combines the Xbyte-supplied Schnucks branch directory with live Northfork store candidates. Pass `selected_store_id` on shopping search. Walmart and Target use Northfork; other selected retailers use Xbyte with a delivery address. Checkout uses Northfork for both sources. Existing callers without store selection retain their legacy routing. The Xbyte directory is dated 2026-11-26 and is not a live store-discovery API.
+
 ## Neadz integration
 
 - [OpenAPI schema](openapi.json), also hosted at [the service's /openapi.json](https://alambda-grocery-api.onrender.com/openapi.json).

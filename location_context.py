@@ -15,6 +15,13 @@ def normalize_location(data):
     if data.get('zip',z)!=z:raise ValueError('zip conflicts with location.postal_code.')
     if raw.get('country_code','US')!='US':raise ValueError('Only US locations are currently supported.')
     out={'postal_code':z,'country_code':'US'}
+    selection = data.get('selected_store_id')
+    if selection is not None:
+        from store_selection import selection_retailer
+        selection_retailer(selection)
+        if len(selection) > 200:
+            raise ValueError('Invalid selected_store_id.')
+        out['selected_store_id'] = selection
     address=raw.get('address');coords=raw.get('coordinates')
     if address and coords:raise ValueError('Choose address or coordinates, not both.')
     if address is not None:
@@ -37,7 +44,7 @@ def current_location(z=None):
 def context_id(location=None):
     global _SECRET
     loc=location or current_location()
-    if not loc.get('address') and not loc.get('coordinates'):return 'zip:'+str(loc['postal_code'])
+    if not loc.get('address') and not loc.get('coordinates') and not loc.get('selected_store_id'):return 'zip:'+str(loc['postal_code'])
     if _SECRET is None:
         path=Path(os.getenv('CATALOG_PATH','/tmp/alambda-grocery-catalog.sqlite')).parent/'location-context.key'
         path.parent.mkdir(parents=True,exist_ok=True)

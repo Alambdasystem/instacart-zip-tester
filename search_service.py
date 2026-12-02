@@ -16,7 +16,8 @@ def merge_parts(parts,hit_queries,fetched_queries):
     retailers={r['id']:dict(r) for p in payloads for r in p.get('retailers',[])}
     for r in retailers.values():r['products_returned']=sum(i.get('retailer')==r['id'] for i in products.values())
     meta={'hit':not fetched_queries,'partial_hit':bool(hit_queries and fetched_queries),'hit_queries':hit_queries,'fetched_queries':fetched_queries,'age_seconds':max(m['age_seconds'] for m in metas),'expires_in':min(m['expires_in'] for m in metas),'ttl_seconds':300,'sources':sorted({m.get('source','memory_cache' if m.get('hit') else 'live') for m in metas})}
-    return {'items':list(products.values()),'source_providers':sorted({i['source_provider'] for i in products.values()}),'location':location,'warnings':list(dict.fromkeys(w for p in payloads for w in p.get('warnings',[]))),'retrieved_at':min(p.get('retrieved_at','') for p in payloads),'retailers':list(retailers.values()),'diagnostics':[d for p in payloads for d in p.get('diagnostics',[])], 'coverage_complete':False,'partial_errors':[e for p in payloads for e in p.get('partial_errors',[])]},meta
+    selection = {'selected_store': payloads[0]['selected_store']} if payloads[0].get('selected_store') else {}
+    return {**selection,'items':list(products.values()),'source_providers':sorted({i['source_provider'] for i in products.values()}),'location':location,'warnings':list(dict.fromkeys(w for p in payloads for w in p.get('warnings',[]))),'retrieved_at':min(p.get('retrieved_at','') for p in payloads),'retailers':list(retailers.values()),'diagnostics':[d for p in payloads for d in p.get('diagnostics',[])], 'coverage_complete':False,'partial_errors':[e for p in payloads for e in p.get('partial_errors',[])]},meta
 
 class SearchService:
     def __init__(self,catalog,cache,lock,fetch,provider='instacart'):
