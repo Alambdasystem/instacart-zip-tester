@@ -69,6 +69,20 @@ def _page(zip_code, chain, page):
                 raise XbyteError('invalid_response', 'X-Byte response exceeded the size limit.')
         payload = json.loads(raw)
     except HTTPError as error:
+        # X-Byte returns useful 400-level feed conditions in a JSON envelope.
+        # Classify them without ever returning/logging the raw body, which can
+        # include the API key in its request URL.
+        try:
+            error_payload = json.loads(error.read(MAX_RESPONSE_BYTES + 1))
+            response_body = error_payload.get('response') if isinstance(error_payload, dict) else None
+            messages = response_body if isinstance(response_body, list) else [response_body]
+            message = ' '.join(str(row.get('error') or '') for row in messages if isinstance(row, dict)).casefold()
+        except (ValueError, TypeError):
+            message = ''
+        if error.code == 400 and 'no records found for zipcode' in message:
+            raise XbyteError('store_not_found', 'X-Byte has no grocery records for this retailer and ZIP.', 404) from None
+        if error.code == 400 and 'invalid chain' in message:
+            raise XbyteError('unsupported_retailer', 'X-Byte does not support this retailer chain.', 422) from None
         code = 'provider_quota' if error.code in (402, 429) else 'provider_error'
         raise XbyteError(code, f'X-Byte returned HTTP {error.code}.', 429 if code == 'provider_quota' else 502) from None
     except (TimeoutError, OSError, URLError):
@@ -145,9 +159,11 @@ def _price(row):
 
 def _matches(query, row):
     terms = re.findall(r'[a-z0-9]+', query.casefold())
-    haystack = ' '.join(str(row.get(key) or '') for key in
-                        ('Product Name', 'Brand', 'Description', 'category_name', 'sub_category_name')).casefold()
-    return bool(terms) and all(term in haystack for term in terms)
+    # Match the shopper's words against the product title. Searching the full
+    # description/category also matches incidental phrases (for example,
+    # "whole milk" in a ricotta description or "egg" in eggplant).
+    title_terms = set(re.findall(r'[a-z0-9]+', str(row.get('Product Name') or '').casefold()))
+    return bool(terms) and all(term in title_terms for term in terms)
 
 
 def search_live(zip_code, queries, retailer, allow=False):
@@ -193,7 +209,9 @@ def search_live(zip_code, queries, retailer, allow=False):
             for query in queries:
                 if _matches(query, row) and len(found[query]) < 20:
                     found[query].append(row)
-        if all(found[q] for q in queries) or not has_next:
+        # The feed has no keyword filter. Keep scanning the bounded page range
+        # so early incidental matches do not hide stronger products later.
+        if not has_next:
             break
 
     result_items = []

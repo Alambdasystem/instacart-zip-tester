@@ -36,7 +36,7 @@ class XbyteGroceryTests(unittest.TestCase):
         self.assertFalse(result['location']['delivery_serviceability_verified'])
         self.assertFalse(result['coverage_complete'])
         self.assertTrue(result['warnings'])
-        self.assertEqual(page.call_args.args, ('63131', 'Schnucks', 1))
+        self.assertEqual(page.call_args_list[0].args, ('63131', 'Schnucks', 1))
 
     def test_search_filters_selected_branch_and_reports_partial_coverage(self):
         payload = self.page([self.row('Whole Milk', 10, store='999')], next_page=True)
@@ -45,6 +45,26 @@ class XbyteGroceryTests(unittest.TestCase):
              patch.object(xbyte, '_page', return_value=(payload, False)):
             with self.assertRaisesRegex(ConnectorError, 'first 1 pages'):
                 xbyte.search_live('63131', ['milk'], 'schnucks')
+
+    def test_search_scans_past_description_matches_for_title_match(self):
+        incidental = self.row('Belgioioso Ricotta Cup', 10)
+        incidental['Description'] = 'Made with whole milk'
+        first = self.page([incidental], next_page=True)
+        second = self.page([self.row('Schnucks Whole Milk', 11)], next_page=False)
+        with patch.dict(os.environ, {'XBYTE_API_KEY': 'synthetic-key'}, clear=True), \
+             patch.object(xbyte, 'MAX_SEARCH_PAGES', 2), \
+             patch.object(xbyte, '_page', side_effect=[(first, False), (second, False)]) as page:
+            result = xbyte.search_live('63131', ['whole milk'], 'schnucks')
+        self.assertEqual([item['name'] for item in result['items']], ['Schnucks Whole Milk'])
+        self.assertEqual(page.call_count, 2)
+
+    def test_match_requires_query_words_in_product_title(self):
+        ricotta = self.row('Belgioioso Ricotta Cup', 10)
+        ricotta['Description'] = 'Made with whole milk'
+        eggplant = self.row('Fresh Eggplant', 11)
+        self.assertFalse(xbyte._matches('whole milk', ricotta))
+        self.assertFalse(xbyte._matches('egg', eggplant))
+        self.assertTrue(xbyte._matches('whole milk', self.row('Schnucks Whole Milk', 12)))
 
     def test_store_discovery_scans_pages_and_deduplicates_branches(self):
         first = self.page([self.row('Milk', 10, store='209'),
@@ -104,6 +124,21 @@ class XbyteGroceryTests(unittest.TestCase):
         self.assertIn('Page=1', seen['url'])
         self.assertNotIn('foodspark', seen['url'].casefold())
         self.assertIn('apikey=secret', seen['url'])
+
+    def test_no_records_zip_error_is_classified_without_exposing_body(self):
+        import io
+        from urllib.error import HTTPError
+        body = json.dumps({'request_log': {'requests_url': 'https://example/?apikey=secret'},
+                           'response': [{'error': 'No records found for zipcode'}]}).encode()
+        error = HTTPError('https://dl295.xbyteapi.com/grocery_Store_list', 400,
+                          'Bad Request', {}, io.BytesIO(body))
+        with patch.dict(os.environ, {'XBYTE_API_KEY': 'secret'}, clear=True), \
+             patch.object(xbyte, 'urlopen', side_effect=error):
+            with self.assertRaises(xbyte.XbyteError) as raised:
+                xbyte._page('63129', 'Schnucks', 1)
+        self.assertEqual(raised.exception.code, 'store_not_found')
+        self.assertEqual(raised.exception.http_status, 404)
+        self.assertNotIn('secret', str(raised.exception))
 
 
 if __name__ == '__main__':
