@@ -131,8 +131,8 @@ def search_live(zip_code, queries, retailer, allow, browser_search):
                 raise ValueError('Unexpected provider result')
         except HTTPError as error:
             emit('foodspark_failure', provider='xbyte_foodspark', stage='upstream_http', http_status=error.code)
-            code = 'provider_quota' if error.code in (402, 429) else 'connector_error'
-            raise ConnectorError(code, f'FoodSpark returned HTTP {error.code}.') from None
+            code, message = provider_error_for_hint(f'upstream_status_{error.code}')
+            raise ConnectorError(code, message) from None
         except TimeoutError:
             emit('foodspark_failure', provider='xbyte_foodspark', stage=stage, error_type='TimeoutError')
             raise ConnectorError('provider_timeout', 'FoodSpark search timed out.') from None
