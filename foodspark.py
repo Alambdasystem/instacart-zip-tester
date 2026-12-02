@@ -23,7 +23,9 @@ def safe_response_hint(payload):
     """Classify a vendor envelope without logging text, addresses, or credentials."""
     response = payload.get('response') if isinstance(payload, dict) else None
     response_error = response.get('error') if isinstance(response, dict) else None
-    for node in (response_error, response, payload.get('request_log'), payload):
+    # The request log carries the actual upstream HTTP result. Prefer it over
+    # the provider's generic error text, which often omits the useful status.
+    for node in (payload.get('request_log'), response_error, response, payload):
         if not isinstance(node, dict):
             continue
         for field in ('status', 'status_code', 'statusCode', 'code', 'error_code'):
@@ -37,6 +39,23 @@ def safe_response_hint(payload):
         if node.get('error') or node.get('errors'):
             return 'upstream_error_field'
     return 'missing_store_details'
+
+
+def provider_error_for_hint(hint):
+    """Translate the vendor's inner HTTP status into the API's stable errors."""
+    match = re.fullmatch(r'upstream_status_(\d{3})', str(hint))
+    if not match:
+        return 'connector_error', 'FoodSpark did not return a valid search result.'
+    status = int(match.group(1))
+    if status in (401, 403):
+        return 'provider_authentication_failed', 'FoodSpark rejected its configured access.'
+    if status in (402, 429):
+        return 'provider_quota', 'FoodSpark rejected the request because of usage limits.'
+    if status in (408, 504):
+        return 'provider_timeout', 'FoodSpark timed out during product search.'
+    if status in (400, 404, 422):
+        return 'location_unsupported', 'FoodSpark could not serve this retailer and location.'
+    return 'connector_error', 'FoodSpark did not return a valid search result.'
 
 
 def search_live(zip_code, queries, retailer, allow, browser_search):
@@ -89,6 +108,14 @@ def search_live(zip_code, queries, retailer, allow, browser_search):
                 raise ValueError('Oversized response')
             stage = 'json_decode'
             payload = json.loads(raw)
+            hint = safe_response_hint(payload)
+            request_log = payload.get('request_log') if isinstance(payload, dict) else None
+            inner_status = str(request_log.get('status', '')) if isinstance(request_log, dict) else ''
+            if inner_status != '200' or hint.startswith('upstream_status_'):
+                emit('foodspark_response_rejected', provider='xbyte_foodspark', stage='request_log_status',
+                     status=hint, http_status=upstream_http_status)
+                code, message = provider_error_for_hint(hint)
+                raise ConnectorError(code, message)
             stage = 'response_envelope'
             result = payload['response']
             stage = 'store_details'
@@ -100,12 +127,12 @@ def search_live(zip_code, queries, retailer, allow, browser_search):
             stage = 'product_results'
             rows = result['results']
             stage = 'request_log_status'
-            if not isinstance(rows, list) or str(payload['request_log']['status']) != '200':
+            if not isinstance(rows, list):
                 raise ValueError('Unexpected provider result')
         except HTTPError as error:
             emit('foodspark_failure', provider='xbyte_foodspark', stage='upstream_http', http_status=error.code)
-            code = 'provider_quota' if error.code in (402, 429) else 'connector_error'
-            raise ConnectorError(code, f'FoodSpark returned HTTP {error.code}.') from None
+            code, message = provider_error_for_hint(f'upstream_status_{error.code}')
+            raise ConnectorError(code, message) from None
         except TimeoutError:
             emit('foodspark_failure', provider='xbyte_foodspark', stage=stage, error_type='TimeoutError')
             raise ConnectorError('provider_timeout', 'FoodSpark search timed out.') from None

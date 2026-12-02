@@ -89,6 +89,7 @@ class FoodSparkRoutingTests(unittest.TestCase):
 
     def test_xbyte_quota_or_timeout_never_silently_switches_to_browser(self):
         failures = (
+            (HTTPError('https://example.invalid/search', 401, 'Synthetic auth failure', None, None), 'provider_authentication_failed'),
             (HTTPError('https://example.invalid/search', 429, 'Synthetic quota', None, None), 'provider_quota'),
             (TimeoutError('Synthetic timeout'), 'provider_timeout'),
         )
@@ -123,21 +124,37 @@ class FoodSparkRoutingTests(unittest.TestCase):
 
     def test_missing_store_details_is_a_provider_error_not_an_empty_result(self):
         cases = (
-            ({'response': {'results': []}, 'request_log': {'status': '200'}}, 'missing_store_details'),
-            ({'response': {'error': {'code': 401}}, 'request_log': {'status': '200'}}, 'upstream_status_401'),
+            ({'response': {'results': []}, 'request_log': {'status': '200'}}, 'connector_error', 'missing_store_details'),
         )
-        for raw, expected_hint in cases:
+        for raw, expected_code, expected_hint in cases:
             with self.subTest(expected_hint=expected_hint), patch.dict(os.environ, {'FOODSPARK_API_KEY': 'synthetic-secret-key'}), \
                     patch.object(foodspark, 'build_opener') as factory:
                 factory.return_value.open.return_value = io.BytesIO(json.dumps(raw).encode())
                 output = io.StringIO()
                 with redirect_stdout(output), self.assertRaises(ConnectorError) as failure:
                     foodspark.search_live('63129', ['milk'], 'aldi', False, self.browser)
-                self.assertEqual(failure.exception.status, 'connector_error')
+                self.assertEqual(failure.exception.status, expected_code)
                 self.assertEqual(failure.exception.message, 'FoodSpark did not return store details for this search.')
                 event = json.loads(output.getvalue().strip())
                 self.assertEqual((event['event'], event['provider'], event['stage'], event['status']),
                                  ('foodspark_response_rejected', 'xbyte_foodspark', 'store_details', expected_hint))
+                self.assertNotIn('synthetic-secret-key', output.getvalue())
+                self.assertNotIn('100 Test Street', output.getvalue())
+        self.browser.assert_not_called()
+
+    def test_inner_vendor_statuses_are_typed_and_do_not_leak_request_data(self):
+        cases = ((401, 'provider_authentication_failed'), (403, 'provider_authentication_failed'),
+                 (429, 'provider_quota'), (504, 'provider_timeout'), (422, 'location_unsupported'))
+        for status, expected in cases:
+            with self.subTest(status=status), patch.dict(os.environ, {'FOODSPARK_API_KEY': 'synthetic-secret-key'}), \
+                    patch.object(foodspark, 'build_opener') as factory:
+                payload = {'request_log': {'status': str(status), 'url': 'https://vendor.invalid/?api_key=synthetic-secret-key'},
+                           'response': {'error': {'message': '100 Test Street and synthetic-secret-key'}}}
+                factory.return_value.open.return_value = io.BytesIO(json.dumps(payload).encode())
+                output = io.StringIO()
+                with redirect_stdout(output), self.assertRaises(ConnectorError) as failure:
+                    foodspark.search_live('63129', ['milk'], 'aldi', False, self.browser)
+                self.assertEqual(failure.exception.status, expected)
                 self.assertNotIn('synthetic-secret-key', output.getvalue())
                 self.assertNotIn('100 Test Street', output.getvalue())
         self.browser.assert_not_called()

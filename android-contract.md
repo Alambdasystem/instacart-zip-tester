@@ -1,4 +1,4 @@
-# Neadz / InstaSearch API Contract v0.11.0
+# Neadz / InstaSearch API Contract v0.16.0
 
 Base URL: `https://alambda-grocery-api.onrender.com`
 
@@ -7,13 +7,23 @@ Base URL: `https://alambda-grocery-api.onrender.com`
 - [Hosted Android contract](https://alambda-grocery-api.onrender.com/android-contract.md)
 - [Neadz migration handoff](https://github.com/Alambdasystem/instacart-zip-tester/blob/main/neadz-migration-0.10.1.md)
 
-This document describes the current wire contract. Version 0.14.0 makes checkout retailer-neutral; the 0.10.1 contract explicitly typed existing search variants, jobs, savings and operational responses; it does not rename their fields or change JSON number/boolean/string types. All POST bodies are UTF-8 JSON objects with `Content-Type: application/json`, between 1 and 10,000 bytes. JSON responses include `X-Request-ID`; retain it with the app build and HTTP status when diagnosing a failure, without logging credentials or full addresses.
+This document describes the current wire contract. Version 0.16.0 adds store discovery counts, source provenance, retrieval time, explicit physical branch ZIP and per-store search requirements, plus Smart Squeeze review details and comparison coverage. Version 0.14.0 made checkout retailer-neutral; the 0.10.1 contract typed existing search variants, jobs, savings and operational responses. These additions do not rename existing fields. All POST bodies are UTF-8 JSON objects with `Content-Type: application/json`, between 1 and 10,000 bytes. JSON responses include `X-Request-ID`; retain it with the app build and HTTP status when diagnosing a failure, without logging credentials or full addresses.
 
 ## Provider routing and provenance
 
 New fetches for `/api/v1/search` and `/api/v1/search/jobs` use **X-Byte/FoodSpark when all three requirements are present**: configured server `FOODSPARK_API_KEY`, a retailer slug, and a full `location.address` containing `line1`, `city` and `region`. Supply the ZIP as `location.postal_code` or top-level `zip`. Missing any requirement selects the existing Instacart browser. Both shopping routes also require the server's `CONNECTOR_ENABLED` gate. An X-Byte failure returns an error; it does not trigger a browser or Northfork retry.
 
 Fresh exact snapshots can satisfy a request before a new fetch. Therefore the configured routing preference is not proof of the source of every returned item:
+
+### X-Byte evidence and current limits (December 1, 2026)
+
+The supplier's documented `dl295_search_by_addr_brand_slug_and_keyword` route uses a full delivery address, retailer slug, and product keyword. A store-ID-only route and ZIP-only store discovery have not been verified. Product searches below use Instacart-domain results returned through FoodSpark; they do not prove retailer-owned pricing, a physical branch match, or delivery eligibility. Vendor request-log failures are mapped to `provider_authentication_failed` (401/403), `provider_quota` (402/429), `provider_timeout` (408/504), or `location_unsupported` (400/404/422); other failures remain `connector_error`. The API logs only the classified status and request ID, never the key or address.
+
+The December 1 smoke report recorded successful, ZIP-matched results for Schnucks, Aldi, and Target at ZIPs 63129 and 63101; Schnucks and Aldi at 63131; and Schnucks at 63112. Nine of nineteen retailer/ZIP attempts returned `location_unsupported`. Dierbergs, Walmart, Save-A-Lot, Whole Foods, Trader Joe's, and other attempted retailers were not verified at the tested ZIPs; Straub's, Fresh Thyme, Lidl, Kroger, and Amazon Fresh returned connector errors in the follow-up attempts. These observations describe those test attempts only, not general availability. Fresh Thyme and Gordon Food Service coverage remain unverified; no successful X-Byte evidence is recorded for them. Returned product identity, unit price basis, store branch, and serviceability remain unverified unless a response field explicitly establishes them.
+
+The newest supplier key sent on December 1 returned an inner 401 `Invalid API Key` during the reported smoke test. That key is not a proven replacement for the credential already configured on the API service. Do not copy keys into app configuration or logs. Re-test against the service's configured credential after deployment and request an X-Byte-issued working key if it continues to return 401.
+
+The vendor smoke results are supplier evidence, not a deployment check. The hosted API remains the source of truth for current behavior; a pull request or local test does not change the deployed version.
 
 | Field | Meaning |
 | --- | --- |
@@ -173,7 +183,7 @@ The comparison covers observed merchandise prices only; taxes, fees, delivery an
 | 410 | Compare/catalog/export `provider_removed` | Remove retired provider choices and stop retries. |
 | 422 | `invalid_request`, catalog `invalid_provider`, search `location_required` / `location_unsupported` | Correct request shape or surface the supplier/location limitation. Do not enable unverified results silently. |
 | 429 | `busy` / `rate_limited` | Back off with jitter. Suggested app policy: 5, 15, 30 seconds, at most three retries. |
-| 502 | `provider_timeout`, `provider_blocked`, `login_required`, `provider_quota`, `no_results`, `provider_context_changed`, `connector_error` | Preserve the failure and its request ID; no alternate supplier/data is substituted. Stop automatic retries on login/screening restrictions. |
+| 502 | `provider_timeout`, `provider_blocked`, `login_required`, `provider_authentication_failed`, `provider_quota`, `no_results`, `provider_context_changed`, `connector_error` | Preserve the failure and its request ID; no alternate supplier/data is substituted. Stop automatic retries on login/screening restrictions. |
 | 503 | Search `connector_disabled`; readiness `not_ready` | Surface temporary service unavailability. |
 
 One provider search occupies the shared foreground slot. Synchronous fresh searches are limited to three per minute per source IP; several app users behind one backend can share it. Fresh job creation has its own capacity constraints and also consumes the per-IP creation limit. A single synchronous request with up to three terms is one request for this limit. Catalog reads are not a promise that a subsequent live request will succeed.
@@ -214,17 +224,23 @@ Use the current APK branch/build and its existing networking/image libraries. De
 Device acceptance also needs a real authorized supplier response for the app's selected location and a qualifying pair of offers before claiming live local savings. Contract/fixture success proves parsing and guardrails, not supplier availability or delivery coverage. Record the APK build, request IDs, source transport, observed location, price-unit evidence, expiry and screenshots; retain the precise provider error when real data fails.
 
 
-## Selected-store routing in v0.15.0
+## Selected-store routing in v0.16.0
 
-1. Call `GET /api/v1/stores?zip=63129`. Render every returned candidate using `selection_id`, name, address, branch ZIP, and source. The Xbyte source currently uses its supplied 112-branch Schnucks directory, filtered by exact ZIP. Northfork supplies live candidates, including nearby Walmart and Target branches. Check `provider_errors` for partial discovery. An empty result does not prove that no stores exist.
-2. Pass the chosen `selection_id` as `selected_store_id` to `/api/v1/search` or `/api/v1/search/jobs`. Include `zip`, queries, and the delivery address for Xbyte. The server derives direct-retailer routing. Walmart and Target use Northfork. Other selected retailers use Xbyte. Cache identity includes the selected branch. Calls without this new field retain legacy routing.
+1. Call `GET /api/v1/stores?zip=63129`. Render every returned candidate using its exact `selection_id`, name, address, `physical_branch_zip`, `source_provider` and `source_kind`. Show `total_count` above the list; it must equal `stores.length`. `counts_by_source` is keyed by `source_provider`; `counts_by_source_kind` distinguishes `live` from `vendor_directory`. `requested_zip` and `retrieved_at` identify the search and original retrieval, including cache hits. The Xbyte source currently uses its supplied 112-branch Schnucks directory, filtered by exact ZIP. Northfork supplies live candidates, including nearby Walmart and Target branches with physical ZIPs that can differ from the requested ZIP. Check `provider_errors` for partial discovery. An empty result does not prove that no stores exist.
+2. Use each store's `search_requirements` as the contract for required address fields. The current Xbyte route requires `location.address.line1`, `city` and `region`; `line2` is optional. Northfork store search does not require a full address. Reuse a saved address when available and send it only for a store whose response says it is required. Pass the exact chosen `selection_id` as `selected_store_id` to `/api/v1/search` or `/api/v1/search/jobs`. The server derives direct-retailer routing. Walmart and Target use Northfork. Other selected retailers use Xbyte. Cache identity includes the selected branch. Calls without this new field retain legacy routing.
 3. Product money is normalized to USD dollars. Northfork source prices in cents are divided by 100. Preserve `source_provider`, `external_id`, `provider_location_id`, and `selected_store_id`. Never reuse a product quote after changing stores.
 4. The existing local basket validates both suppliers' server-issued quotes. All explicit checkout uses `/api/v1/checkout/resolve` then `/api/v1/checkout/handoff`. Northfork products retain the exact searched provider/store/SKU. Xbyte products are remapped to Northfork candidates for the shopper to confirm. Open the returned HTTPS `handoff_url` for sign-in and cart review. Cart population and Android acceptance require a signed-in device test.
 5. Northfork store discovery and its product resolver establish a selected provider branch. They do not establish delivery eligibility, current physical stock, or like-for-like savings. The five-minute price snapshot starts at retrieval and is not renewed by cache reads.
 
+`Ruler Foods` appears in the legacy ingestion priority list in `ingestion.py`. It is not added by the current `/api/v1/stores` selector or the Xbyte Schnucks directory. Do not treat a legacy catalog observation as a selectable Ruler branch unless a provider discovery response supplies its own current `selection_id`.
+
 ## Selected-store comparison and Smart Squeeze
 POST `/api/v1/offers/compare` with `{"offers":[{"search_id":"a","item_id":"a1"},{"search_id":"b","item_id":"b1"}],"quantity":1}`. Returns observed offers and pairwise `comparable` checks with rejection reasons. Never interpret raw price ordering as verified savings.
 
+The `coverage` summary counts only the offer references submitted and the pairs actually checked. It does not include omitted stores and does not treat a missing offer as a high price or an unavailable retailer.
+
 POST `/api/v1/smart-squeeze` with `{"lines":[{"line_id":"milk","offers":[{"search_id":"a","item_id":"a1"},{"search_id":"b","item_id":"b1"}],"quantity":1}]}`. Current offer comes first. Returns recommendations and `verified_savings`; does not mutate basket. `no_verified_swap` means no qualifying cheaper alternative, including insufficient evidence. Northfork selected branches currently lack delivery-location verification, so do not qualify for verified savings.
+
+Each line includes quantity, current/recommended product details, package/brand/name/price-unit differences, savings eligibility and whether shopper approval is required. The shopper must approve a recommended change before updating their basket; use the original `search_id`, `item_id` and quantity to undo it.
 
 All checkout uses `/api/v1/checkout/resolve` followed by shopper candidate review and `/api/v1/checkout/handoff`. There is no order placement.

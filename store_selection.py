@@ -3,6 +3,7 @@ import hashlib
 import json
 import threading
 import time
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -16,6 +17,29 @@ NORTHFORK_SEARCH_RETAILERS = frozenset({'walmart', 'target'})
 
 def product_provider(retailer):
     return 'northfork' if retailer in NORTHFORK_SEARCH_RETAILERS else 'xbyte_foodspark'
+
+
+def search_requirements(provider):
+    """Describe required search inputs without inferring them from retailer names."""
+    if provider == 'xbyte_foodspark':
+        return {
+            'provider': provider,
+            'full_address_required': True,
+            'required_fields': ['location.address.line1', 'location.address.city',
+                                'location.address.region', 'location.postal_code'],
+            # Store discovery receives ZIP only, so these fields still need to be
+            # supplied on a subsequent product-search request.
+            'missing_fields': ['location.address.line1', 'location.address.city',
+                               'location.address.region'],
+            'address_line2_required': False,
+        }
+    return {
+        'provider': provider,
+        'full_address_required': False,
+        'required_fields': ['selected_store_id', 'query'],
+        'missing_fields': [],
+        'address_line2_required': False,
+    }
 
 
 def selection_retailer(selection_id):
@@ -44,11 +68,14 @@ class StoreSelection:
         stores = []
         for row in self.directory['stores']:
             if row['zip'] == zip_code:
+                provider = 'xbyte_foodspark'
                 stores.append({**row, 'selection_id': 'xbyte_foodspark:schnucks:' + row['identifier'],
-                    'provider': 'xbyte_foodspark', 'source_provider': 'xbyte_foodspark',
+                    'provider': provider, 'source_provider': provider,
                     'source_kind': 'vendor_directory', 'supplied_on': self.directory['supplied_on'],
-                    'product_provider': 'xbyte_foodspark', 'checkout_provider': 'northfork',
-                    'requested_zip': zip_code, 'store_branch_verified': False})
+                    'product_provider': provider, 'checkout_provider': 'northfork',
+                    'requested_zip': zip_code, 'physical_branch_zip': str(row['zip']),
+                    'store_branch_verified': False,
+                    'search_requirements': search_requirements(provider)})
         errors = []
         try:
             payload = self.client_factory().stores(zip_code)
@@ -59,19 +86,33 @@ class StoreSelection:
                 row = normalize_store(raw)
                 if not isinstance(row, dict) or not all(row.get(k) for k in ('identifier', 'name', 'provider', 'retailer_key')):
                     continue
-                stores.append({**safe_store(row, zip_code),
+                safe = safe_store(row, zip_code)
+                provider = product_provider(row['retailer_key'])
+                stores.append({**safe,
                     'selection_id': 'northfork:' + row['provider'] + ':' + str(row['identifier']),
                     'source_provider': 'northfork', 'source_kind': 'live',
-                    'product_provider': product_provider(row['retailer_key']),
+                    'product_provider': provider,
                     'checkout_provider': 'northfork', 'requested_zip': zip_code,
-                    'store_branch_verified': False})
+                    'physical_branch_zip': str(safe.get('zip') or zip_code),
+                    'store_branch_verified': False,
+                    'search_requirements': search_requirements(provider)})
             if payload.get('pagination_truncated'):
                 errors.append({'provider': 'northfork', 'code': 'pagination_truncated'})
         except CheckoutError as error:
             errors.append({'provider': 'northfork', 'code': error.code})
         # Cross-provider IDs and incomplete branch labels are kept distinct.
         unique = {row['selection_id']: row for row in stores}
+        source_provider_counts = {'xbyte_foodspark': 0, 'northfork': 0}
+        source_kind_counts = {'vendor_directory': 0, 'live': 0}
+        for row in unique.values():
+            source_provider_counts[row['source_provider']] = source_provider_counts.get(row['source_provider'], 0) + 1
+            source_kind_counts[row['source_kind']] = source_kind_counts.get(row['source_kind'], 0) + 1
         result = {'status': 'partial' if errors else 'ok', 'zip': zip_code,
+            'requested_zip': zip_code,
+            'retrieved_at': datetime.fromtimestamp(now, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
+            'total_count': len(unique),
+            'counts_by_source': source_provider_counts,
+            'counts_by_source_kind': source_kind_counts,
             'stores': list(unique.values()), 'provider_errors': errors,
             'sources': [{'provider': 'xbyte_foodspark', 'mode': 'vendor_directory',
                          'supplied_on': self.directory['supplied_on']},

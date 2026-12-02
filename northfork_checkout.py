@@ -6,6 +6,7 @@ returned retailer-specific URL is opened by the app. This module never follows
 the 302 and never places an order.
 """
 import json
+import math
 import os
 import re
 import socket
@@ -143,6 +144,12 @@ def safe_store(store, zip_code):
     if result.get('identifier') is not None:
         result['identifier'] = str(result['identifier'])
     result['zip'] = str(result.get('zip') or zip_code)
+    # Forward actual coordinates only when Northfork returned finite values.
+    # Never synthesize a location from a ZIP or street address.
+    for key, limit in (('latitude', 90), ('longitude', 180)):
+        value = store.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and -limit <= value <= limit:
+            result[key] = value
     return result
 
 
