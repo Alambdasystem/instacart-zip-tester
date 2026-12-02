@@ -52,16 +52,6 @@
               }
             }
           },
-          "409": {
-            "description": "cancelled: explicit search cancellation; do not treat as an empty successful search.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "422": {
             "description": "invalid_request: malformed input; location_required or location_unsupported: the selected supplier could not establish or support the requested location. No automatic relaxation or supplier fallback.",
             "content": {
@@ -83,7 +73,7 @@
             }
           },
           "502": {
-            "description": "Provider failure, including provider_timeout, provider_blocked, login_required, provider_quota, no_results, provider_context_changed or connector_error. No substitute provider/data is returned.",
+            "description": "Provider failure, including provider_timeout, provider_blocked, login_required, provider_authentication_failed, provider_quota, no_results, provider_context_changed or connector_error. No substitute provider/data is returned.",
             "content": {
               "application/json": {
                 "schema": {
@@ -94,6 +84,16 @@
           },
           "503": {
             "description": "Connector disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "cancelled: explicit search cancellation; do not treat as an empty successful search.",
             "content": {
               "application/json": {
                 "schema": {
@@ -144,8 +144,8 @@
               }
             }
           },
-          "410": {
-            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
+          "422": {
+            "description": "invalid_request (invalid ZIP) or invalid_provider (unknown, non-retired provider).",
             "content": {
               "application/json": {
                 "schema": {
@@ -154,8 +154,8 @@
               }
             }
           },
-          "422": {
-            "description": "invalid_request (invalid ZIP) or invalid_provider (unknown, non-retired provider).",
+          "410": {
+            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -428,8 +428,8 @@
               }
             }
           },
-          "410": {
-            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
+          "422": {
+            "description": "invalid_request (invalid ZIP) or invalid_provider (unknown, non-retired provider).",
             "content": {
               "application/json": {
                 "schema": {
@@ -438,8 +438,8 @@
               }
             }
           },
-          "422": {
-            "description": "invalid_request (invalid ZIP) or invalid_provider (unknown, non-retired provider).",
+          "410": {
+            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -627,8 +627,8 @@
               }
             }
           },
-          "410": {
-            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
+          "429": {
+            "description": "rate_limited: three live comparisons per minute per source IP. catalog/cache_only are exempt.",
             "content": {
               "application/json": {
                 "schema": {
@@ -647,8 +647,8 @@
               }
             }
           },
-          "429": {
-            "description": "rate_limited: three live comparisons per minute per source IP. catalog/cache_only are exempt.",
+          "410": {
+            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -866,8 +866,8 @@
               }
             }
           },
-          "422": {
-            "description": "invalid_request: malformed location/query/mode; invalid_provider: providers field is not accepted.",
+          "429": {
+            "description": "busy: two active or 32 retained jobs occupied; rate_limited: three creations per minute per source IP, including cache_only.",
             "content": {
               "application/json": {
                 "schema": {
@@ -876,8 +876,8 @@
               }
             }
           },
-          "429": {
-            "description": "busy: two active or 32 retained jobs occupied; rate_limited: three creations per minute per source IP, including cache_only.",
+          "422": {
+            "description": "invalid_request: malformed location/query/mode; invalid_provider: providers field is not accepted.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1171,26 +1171,6 @@
               }
             }
           },
-          "404": {
-            "description": "Selected store was not returned; inspect safe candidates",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderTestOutcome"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Store selection is ambiguous; select a returned store_id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderTestOutcome"
-                }
-              }
-            }
-          },
           "422": {
             "description": "Invalid request or unsupported supplier operation",
             "content": {
@@ -1332,6 +1312,26 @@
                       ]
                     }
                   ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Selected store was not returned; inspect safe candidates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestOutcome"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Store selection is ambiguous; select a returned store_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestOutcome"
                 }
               }
             }
@@ -2030,14 +2030,14 @@
           "422": {
             "description": "Invalid product selection"
           },
-          "429": {
-            "description": "Checkout rate limit exceeded"
-          },
           "502": {
             "description": "Northfork request failed"
           },
           "503": {
             "description": "Northfork not configured"
+          },
+          "429": {
+            "description": "Checkout rate limit exceeded"
           }
         }
       }
@@ -2181,11 +2181,11 @@
           "422": {
             "description": "Invalid candidate selection"
           },
-          "429": {
-            "description": "Checkout rate limit exceeded"
-          },
           "502": {
             "description": "Northfork did not return a valid HTTPS retailer cart handoff URL"
+          },
+          "429": {
+            "description": "Checkout rate limit exceeded"
           }
         }
       }
