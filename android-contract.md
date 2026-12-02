@@ -15,6 +15,16 @@ New fetches for `/api/v1/search` and `/api/v1/search/jobs` use **X-Byte/FoodSpar
 
 Fresh exact snapshots can satisfy a request before a new fetch. Therefore the configured routing preference is not proof of the source of every returned item:
 
+### X-Byte evidence and current limits (December 1, 2026)
+
+The supplier's documented `dl295_search_by_addr_brand_slug_and_keyword` route uses a full delivery address, retailer slug, and product keyword. A store-ID-only route and ZIP-only store discovery have not been verified. Product searches below use Instacart-domain results returned through FoodSpark; they do not prove retailer-owned pricing, a physical branch match, or delivery eligibility. Vendor request-log failures are mapped to `provider_authentication_failed` (401/403), `provider_quota` (402/429), `provider_timeout` (408/504), or `location_unsupported` (400/404/422); other failures remain `connector_error`. The API logs only the classified status and request ID, never the key or address.
+
+The December 1 smoke report recorded successful, ZIP-matched results for Schnucks, Aldi, and Target at ZIPs 63129 and 63101; Schnucks and Aldi at 63131; and Schnucks at 63112. Nine of nineteen retailer/ZIP attempts returned `location_unsupported`. Dierbergs, Walmart, Save-A-Lot, Whole Foods, Trader Joe's, and other attempted retailers were not verified at the tested ZIPs; Straub's, Fresh Thyme, Lidl, Kroger, and Amazon Fresh returned connector errors in the follow-up attempts. These observations describe those test attempts only, not general availability. Fresh Thyme and Gordon Food Service coverage remain unverified; no successful X-Byte evidence is recorded for them. Returned product identity, unit price basis, store branch, and serviceability remain unverified unless a response field explicitly establishes them.
+
+The newest supplier key sent on December 1 returned an inner 401 `Invalid API Key` during the reported smoke test. That key is not a proven replacement for the credential already configured on the API service. Do not copy keys into app configuration or logs. Re-test against the service's configured credential after deployment and request an X-Byte-issued working key if it continues to return 401.
+
+The vendor smoke results are supplier evidence, not a deployment check. The hosted API remains the source of truth for current behavior; a pull request or local test does not change the deployed version.
+
 | Field | Meaning |
 | --- | --- |
 | `item.source_provider` | Actual shopping fetch transport: `xbyte_foodspark` or `instacart_browser`. Preserve it for labels and diagnostics. |
@@ -173,7 +183,7 @@ The comparison covers observed merchandise prices only; taxes, fees, delivery an
 | 410 | Compare/catalog/export `provider_removed` | Remove retired provider choices and stop retries. |
 | 422 | `invalid_request`, catalog `invalid_provider`, search `location_required` / `location_unsupported` | Correct request shape or surface the supplier/location limitation. Do not enable unverified results silently. |
 | 429 | `busy` / `rate_limited` | Back off with jitter. Suggested app policy: 5, 15, 30 seconds, at most three retries. |
-| 502 | `provider_timeout`, `provider_blocked`, `login_required`, `provider_quota`, `no_results`, `provider_context_changed`, `connector_error` | Preserve the failure and its request ID; no alternate supplier/data is substituted. Stop automatic retries on login/screening restrictions. |
+| 502 | `provider_timeout`, `provider_blocked`, `login_required`, `provider_authentication_failed`, `provider_quota`, `no_results`, `provider_context_changed`, `connector_error` | Preserve the failure and its request ID; no alternate supplier/data is substituted. Stop automatic retries on login/screening restrictions. |
 | 503 | Search `connector_disabled`; readiness `not_ready` | Surface temporary service unavailability. |
 
 One provider search occupies the shared foreground slot. Synchronous fresh searches are limited to three per minute per source IP; several app users behind one backend can share it. Fresh job creation has its own capacity constraints and also consumes the per-IP creation limit. A single synchronous request with up to three terms is one request for this limit. Catalog reads are not a promise that a subsequent live request will succeed.
