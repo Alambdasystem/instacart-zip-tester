@@ -45,11 +45,25 @@ class StoreSelectionTests(unittest.TestCase):
     def test_union_preserves_sources_branches_and_routing(self):
         result = self.stores.discover('63129')
         self.assertEqual(len(result['stores']), 4)
+        self.assertEqual(result['total_count'], len(result['stores']))
+        self.assertEqual(result['requested_zip'], '63129')
+        self.assertTrue(result['retrieved_at'].endswith('Z'))
+        self.assertEqual(result['counts_by_source'], {'xbyte_foodspark': 1, 'northfork': 3})
+        self.assertEqual(result['counts_by_source_kind'], {'vendor_directory': 1, 'live': 3})
         self.assertEqual({s['source_provider'] for s in result['stores']}, {'northfork', 'xbyte_foodspark'})
         for store in result['stores']:
             expected = 'northfork' if store['retailer_key'] in ('walmart', 'target') else 'xbyte_foodspark'
             self.assertEqual(store['product_provider'], expected)
             self.assertEqual(store['checkout_provider'], 'northfork')
+            self.assertEqual(store['requested_zip'], '63129')
+            self.assertEqual(store['physical_branch_zip'], store['zip'])
+        xbyte_store = next(s for s in result['stores'] if s['source_kind'] == 'vendor_directory')
+        self.assertTrue(xbyte_store['search_requirements']['full_address_required'])
+        self.assertEqual(xbyte_store['search_requirements']['missing_fields'], [
+            'location.address.line1', 'location.address.city', 'location.address.region'])
+        northfork_store = next(s for s in result['stores'] if s['retailer_key'] == 'target')
+        self.assertFalse(northfork_store['search_requirements']['full_address_required'])
+        self.assertEqual(northfork_store['search_requirements']['missing_fields'], [])
         self.assertEqual(self.stores.discover('63129')['cache']['hit'], True)
         self.client.stores.assert_called_once_with('63129')
 
