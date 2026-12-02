@@ -1,10 +1,10 @@
 # Alambda Grocery ZIP Lab
 
-The Docker application runs `api_server.py`: a grocery search API, retained catalog, bounded background queue, API workbench and local app cart. The current contract is **v0.11.0**. The original `server.py` remains a separate legacy link tester.
+The Docker application runs `api_server.py`: a grocery search API, retained catalog, bounded background queue, API workbench and local app cart. The current contract is **v0.16.0**. The original `server.py` remains a separate legacy link tester.
 
 ## Selected-store flow
 
-`GET /api/v1/stores?zip=63129` combines the Xbyte-supplied Schnucks branch directory with live Northfork store candidates. Pass `selected_store_id` on shopping search. Walmart and Target use Northfork; other selected retailers use Xbyte with a delivery address. Checkout uses Northfork for both sources. Existing callers without store selection retain their legacy routing. The Xbyte directory is dated 2026-11-26 and is not a live store-discovery API.
+`GET /api/v1/stores?zip=63129` combines the Xbyte-supplied Schnucks branch directory with live Northfork store candidates. It returns the exact candidate count, counts by source, requested ZIP, retrieval timestamp, physical branch ZIP and provider-declared product-search requirements. Pass the exact `selected_store_id` on shopping search. Walmart and Target use Northfork; other selected retailers use Xbyte with the required address fields. Checkout uses Northfork for both sources. Existing callers without store selection retain their legacy routing. The Xbyte directory is dated 2026-11-26 and is not a live store-discovery API.
 
 ## Neadz integration
 
@@ -13,7 +13,7 @@ The Docker application runs `api_server.py`: a grocery search API, retained cata
 - [Neadz 0.10.1 migration handoff](neadz-migration-0.10.1.md): provider removal, precise DTO/error/polling rules, examples and the remaining live acceptance gate.
 - [Interactive documentation](https://alambda-grocery-api.onrender.com/docs), [API workbench](https://alambda-grocery-api.onrender.com/) and [isolated supplier lab](https://alambda-grocery-api.onrender.com/provider-lab).
 
-Version 0.14.0 makes Northfork checkout retailer-neutral: discover Northfork-enabled stores by ZIP, resolve against the selected retailer/store, and open that retailer’s handoff URL. The 0.10.1 release filled gaps for existing `partial`/`cache_miss` search results, nullable job results/errors, savings, readiness, routing and ingestion status. Existing wire types are retained. Small runtime fixes accept faithful normalized full-address X-Byte acknowledgments, report shared deadlines as `provider_timeout`, and require literal boolean `acknowledge:true` for operator recovery. These checks do not establish live supplier success.
+Version 0.16.0 adds explicit store-discovery accounting and search requirements, offer-pair coverage, and shopper-review details for Smart Squeeze. Version 0.14.0 made Northfork checkout retailer-neutral: discover Northfork-enabled stores by ZIP, resolve against the selected retailer/store, and open that retailer’s handoff URL. The 0.10.1 release filled gaps for existing `partial`/`cache_miss` search results, nullable job results/errors, savings, readiness, routing and ingestion status. Existing wire types are retained. These checks do not establish live supplier success.
 
 ## Current provider policy
 
