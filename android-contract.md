@@ -221,3 +221,10 @@ Device acceptance also needs a real authorized supplier response for the app's s
 3. Product money is normalized to USD dollars. Northfork source prices in cents are divided by 100. Preserve `source_provider`, `external_id`, `provider_location_id`, and `selected_store_id`. Never reuse a product quote after changing stores.
 4. The existing local basket validates both suppliers' server-issued quotes. All explicit checkout uses `/api/v1/checkout/resolve` then `/api/v1/checkout/handoff`. Northfork products retain the exact searched provider/store/SKU. Xbyte products are remapped to Northfork candidates for the shopper to confirm. Open the returned HTTPS `handoff_url` for sign-in and cart review. Cart population and Android acceptance require a signed-in device test.
 5. Northfork store discovery and its product resolver establish a selected provider branch. They do not establish delivery eligibility, current physical stock, or like-for-like savings. The five-minute price snapshot starts at retrieval and is not renewed by cache reads.
+
+## Selected-store comparison and Smart Squeeze
+POST `/api/v1/offers/compare` with `{"offers":[{"search_id":"a","item_id":"a1"},{"search_id":"b","item_id":"b1"}],"quantity":1}`. Returns observed offers and pairwise `comparable` checks with rejection reasons. Never interpret raw price ordering as verified savings.
+
+POST `/api/v1/smart-squeeze` with `{"lines":[{"line_id":"milk","offers":[{"search_id":"a","item_id":"a1"},{"search_id":"b","item_id":"b1"}],"quantity":1}]}`. Current offer comes first. Returns recommendations and `verified_savings`; does not mutate basket. `no_verified_swap` means no qualifying cheaper alternative, including insufficient evidence. Northfork selected branches currently lack delivery-location verification, so do not qualify for verified savings.
+
+All checkout uses `/api/v1/checkout/resolve` followed by shopper candidate review and `/api/v1/checkout/handoff`. There is no order placement.

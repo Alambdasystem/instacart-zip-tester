@@ -21,6 +21,7 @@ from connector import ConnectorError
 from isolated_runner import search_browser, stop_all
 from foodspark import search_live
 from savings import calculate as calculate_savings, SavingsError
+from offer_tools import compare as compare_offers, squeeze as smart_squeeze
 from provider_tests import ProviderTests, TestRequestError
 from northfork_checkout import CheckoutError, CheckoutSessions
 from provider_registry import CATALOG_PROVIDERS, COMPARISON_PROVIDERS, RETIRED_PROVIDERS, source_provider
@@ -239,6 +240,9 @@ class Handler(BaseHTTPRequestHandler):
 
             now=time.time()
             RESULTS.prune()
+            if self.path in ('/api/v1/offers/compare','/api/v1/smart-squeeze'):
+                try:return self.send(200,(compare_offers if self.path.endswith('/compare') else smart_squeeze)(RESULTS,data))
+                except SavingsError as e:return self.send(409,{'error':e.code,'message':str(e)})
             if self.path=='/api/v1/savings':
                 try:return self.send(200,calculate_savings(RESULTS,data))
                 except SavingsError as e:return self.send(409,{'error':e.code,'message':str(e)})
