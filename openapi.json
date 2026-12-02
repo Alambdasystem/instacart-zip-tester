@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "InstaSearch API Contract",
-    "version": "0.15.0",
-    "description": "Selected-store flow: GET /api/v1/stores combines the Xbyte-supplied Schnucks branch directory with live Northfork store candidates. Send selected_store_id on shopping search. Walmart and Target use Northfork; other selected retailers use Xbyte with a delivery address. Every explicit checkout uses Northfork. Existing calls without selected_store_id preserve legacy behavior. Public discovery prototype with isolated provider contexts and five-minute persistent exact snapshots. Search-job polling/cancellation requires the per-job bearer token; operator recovery requires server credentials. Quote tokens reset on restart. The local basket is app-owned; explicit Northfork checkout routes can hand selected products to the selected Northfork-enabled retailer cart, but never place orders. Requested ZIP, provider acknowledgment, store branch and delivery serviceability are distinct evidence levels. Optional v0.7 freshness scheduling preserves five-minute quote expiry. Catalog descriptions remain browsable with expired prices explicitly labeled; background refresh never renews an existing search_id. Cache-only never schedules refresh. Provider tests add isolated, explicitly selected X-Byte/FoodSpark and Northfork reads plus synthetic Actowiz schema fixtures. They never fall back or issue shopping quotes. Live tests require a dedicated token, enable flag and separate persistent read allowance. MealMe/Satsuma and the Vercel Kroger/Square adapters are retired. Normal shopping search prefers X-Byte/FoodSpark only with configured server access, a retailer slug and a full address; otherwise it uses browser discovery. X-Byte errors never trigger fallback. Legacy comparison fetches through the browser but can reuse cached X-Byte observations with their original source provenance. Catalog all excludes retired sources. Explicit retired-provider selections return HTTP 410 provider_removed. Version 0.10.1 explicitly documents existing partial/cache-miss/job/savings and operational envelopes without changing their wire field types. /health is liveness; /ready checks storage only."
+    "version": "0.16.0",
+    "description": "Selected-store flow: GET /api/v1/stores combines the Xbyte-supplied Schnucks branch directory with live Northfork store candidates. The response reports total/source counts, requested ZIP, retrieval time, physical branch ZIP and per-store search requirements. Send selected_store_id on shopping search. Walmart and Target use Northfork; other selected retailers use Xbyte and require the documented address fields. Every explicit checkout uses Northfork. Existing calls without selected_store_id preserve legacy behavior. Search errors retain X-Request-ID for support diagnostics. The local basket is app-owned; checkout resolves candidates then returns a retailer handoff and never places orders."
   },
   "servers": [
     {
@@ -52,6 +52,16 @@
               }
             }
           },
+          "409": {
+            "description": "cancelled: explicit search cancellation; do not treat as an empty successful search.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "invalid_request: malformed input; location_required or location_unsupported: the selected supplier could not establish or support the requested location. No automatic relaxation or supplier fallback.",
             "content": {
@@ -91,16 +101,6 @@
                 }
               }
             }
-          },
-          "409": {
-            "description": "cancelled: explicit search cancellation; do not treat as an empty successful search.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -122,7 +122,7 @@
             }
           }
         },
-        "description": "One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1\u201310000 UTF-8 JSON bytes. Decode all HTTP 200 variants by status. Both search routes require CONNECTOR_ENABLED on the server; clients do not supply supplier credentials.",
+        "description": "One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1–10000 UTF-8 JSON bytes. Decode all HTTP 200 variants by status. Both search routes require CONNECTOR_ENABLED on the server; clients do not supply supplier credentials.",
         "security": []
       }
     },
@@ -144,8 +144,8 @@
               }
             }
           },
-          "422": {
-            "description": "invalid_request (invalid ZIP) or invalid_provider (unknown, non-retired provider).",
+          "410": {
+            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -154,8 +154,8 @@
               }
             }
           },
-          "410": {
-            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
+          "422": {
+            "description": "invalid_request (invalid ZIP) or invalid_provider (unknown, non-retired provider).",
             "content": {
               "application/json": {
                 "schema": {
@@ -428,8 +428,8 @@
               }
             }
           },
-          "422": {
-            "description": "invalid_request (invalid ZIP) or invalid_provider (unknown, non-retired provider).",
+          "410": {
+            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -438,8 +438,8 @@
               }
             }
           },
-          "410": {
-            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
+          "422": {
+            "description": "invalid_request (invalid ZIP) or invalid_provider (unknown, non-retired provider).",
             "content": {
               "application/json": {
                 "schema": {
@@ -565,7 +565,7 @@
               "type": "integer",
               "default": 50
             },
-            "description": "Clamped to 1\u2013100."
+            "description": "Clamped to 1–100."
           }
         ],
         "security": []
@@ -627,8 +627,8 @@
               }
             }
           },
-          "429": {
-            "description": "rate_limited: three live comparisons per minute per source IP. catalog/cache_only are exempt.",
+          "410": {
+            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -647,8 +647,8 @@
               }
             }
           },
-          "410": {
-            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
+          "429": {
+            "description": "rate_limited: three live comparisons per minute per source IP. catalog/cache_only are exempt.",
             "content": {
               "application/json": {
                 "schema": {
@@ -866,8 +866,8 @@
               }
             }
           },
-          "429": {
-            "description": "busy: two active or 32 retained jobs occupied; rate_limited: three creations per minute per source IP, including cache_only.",
+          "422": {
+            "description": "invalid_request: malformed location/query/mode; invalid_provider: providers field is not accepted.",
             "content": {
               "application/json": {
                 "schema": {
@@ -876,8 +876,8 @@
               }
             }
           },
-          "422": {
-            "description": "invalid_request: malformed location/query/mode; invalid_provider: providers field is not accepted.",
+          "429": {
+            "description": "busy: two active or 32 retained jobs occupied; rate_limited: three creations per minute per source IP, including cache_only.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1171,6 +1171,26 @@
               }
             }
           },
+          "404": {
+            "description": "Selected store was not returned; inspect safe candidates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestOutcome"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Store selection is ambiguous; select a returned store_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestOutcome"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid request or unsupported supplier operation",
             "content": {
@@ -1312,26 +1332,6 @@
                       ]
                     }
                   ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Selected store was not returned; inspect safe candidates",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderTestOutcome"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Store selection is ambiguous; select a returned store_id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderTestOutcome"
                 }
               }
             }
@@ -2030,14 +2030,14 @@
           "422": {
             "description": "Invalid product selection"
           },
+          "429": {
+            "description": "Checkout rate limit exceeded"
+          },
           "502": {
             "description": "Northfork request failed"
           },
           "503": {
             "description": "Northfork not configured"
-          },
-          "429": {
-            "description": "Checkout rate limit exceeded"
           }
         }
       }
@@ -2049,7 +2049,7 @@
           "Checkout"
         ],
         "summary": "Create a retailer cart handoff through Northfork",
-        "description": "Transfers explicitly selected Northfork products and quantities for the selected store. Returns Northfork\u2019s retailer-specific 3xx Location for the app/browser to open. Redirects are not followed and orders are never placed by this API.",
+        "description": "Transfers explicitly selected Northfork products and quantities for the selected store. Returns Northfork’s retailer-specific 3xx Location for the app/browser to open. Redirects are not followed and orders are never placed by this API.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2181,11 +2181,11 @@
           "422": {
             "description": "Invalid candidate selection"
           },
-          "502": {
-            "description": "Northfork did not return a valid HTTPS retailer cart handoff URL"
-          },
           "429": {
             "description": "Checkout rate limit exceeded"
+          },
+          "502": {
+            "description": "Northfork did not return a valid HTTPS retailer cart handoff URL"
           }
         }
       }
@@ -2197,7 +2197,7 @@
           "Stores"
         ],
         "summary": "Combined store selection by ZIP",
-        "description": "Combines Xbyte vendor-directory branches for the exact ZIP with live nearby Northfork candidates. Keeps ambiguous branches distinct. Store provenance, requested ZIP and physical branch ZIP are separate. Partial results include provider_errors. Store discovery has a five-minute non-sliding cache.",
+        "description": "Combines Xbyte vendor-directory branches for the exact requested ZIP with live nearby Northfork candidates. Returns requested ZIP, total_count, counts_by_source, counts_by_source_kind, retrieval timestamp and per-store search requirements. Each store has a provider-specific selection_id, requested_zip and physical branch zip. Keeps ambiguous branches distinct; partial results include provider_errors. Store discovery has a five-minute cache. Response header X-Request-ID is present for diagnostics.",
         "parameters": [
           {
             "name": "zip",
@@ -2237,7 +2237,18 @@
                     "hit": false,
                     "age_seconds": 0
                   },
-                  "delivery_serviceability_verified": false
+                  "delivery_serviceability_verified": false,
+                  "requested_zip": "63129",
+                  "retrieved_at": "2026-12-02T00:00:00Z",
+                  "total_count": 0,
+                  "counts_by_source": {
+                    "xbyte_foodspark": 0,
+                    "northfork": 0
+                  },
+                  "counts_by_source_kind": {
+                    "vendor_directory": 0,
+                    "live": 0
+                  }
                 }
               }
             }
@@ -2255,7 +2266,7 @@
       "post": {
         "summary": "Compare fresh held offers",
         "operationId": "compareSelectedOffers",
-        "description": "Send server-issued search_id and item_id references. First offer is the current item. No provider calls or basket mutations. Savings requires the existing strict identity, unit and location checks; Northfork branch-only and unverified Xbyte observations may be displayed but will not qualify. Checkout all accepted items through Northfork resolve then handoff.",
+        "description": "Send server-issued search_id and item_id references. First offer is the current item. No provider calls or basket mutations. Savings requires the existing strict identity, unit and location checks; Northfork branch-only and unverified Xbyte observations may be displayed but will not qualify. Checkout all accepted items through Northfork resolve then handoff. The response coverage object summarizes only submitted offers and tested pairs; absent stores are not treated as zero-price or unavailable offers.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2336,7 +2347,7 @@
       "post": {
         "summary": "Recommend verified lower-price basket substitutions",
         "operationId": "smartSqueeze",
-        "description": "Send server-issued search_id and item_id references. First offer is the current item. No provider calls or basket mutations. Savings requires the existing strict identity, unit and location checks; Northfork branch-only and unverified Xbyte observations may be displayed but will not qualify. Checkout all accepted items through Northfork resolve then handoff.",
+        "description": "Send server-issued search_id and item_id references. First offer is the current item. No provider calls or basket mutations. Savings requires the existing strict identity, unit and location checks; Northfork branch-only and unverified Xbyte observations may be displayed but will not qualify. Checkout all accepted items through Northfork resolve then handoff. Each line returns quantity, current and recommended product metadata, product_differences, savings_eligibility and substitution_requires_approval. Missing evidence never becomes verified savings.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2911,7 +2922,7 @@
             }
           }
         ],
-        "description": "With selected_store_id, Walmart/Target search uses Northfork; other stores use Xbyte and require a delivery address. One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1\u201310000 UTF-8 JSON bytes.",
+        "description": "With selected_store_id, Walmart/Target search uses Northfork; other stores use Xbyte and require a delivery address. One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1–10000 UTF-8 JSON bytes.",
         "additionalProperties": false,
         "allOf": [
           {
@@ -3124,7 +3135,7 @@
             "default": []
           }
         },
-        "description": "Local cart validation. Omitted lines and an empty array both produce an empty cart response. Reject duplicate (search_id,item_id) pairs; quantities are integer 1\u201399. No server basket is persisted."
+        "description": "Local cart validation. Omitted lines and an empty array both produce an empty cart response. Reject duplicate (search_id,item_id) pairs; quantities are integer 1–99. No server basket is persisted."
       },
       "CartProduct": {
         "allOf": [
@@ -5244,7 +5255,7 @@
             }
           }
         ],
-        "description": "With selected_store_id, Walmart/Target search uses Northfork; other stores use Xbyte and require a delivery address. One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1\u201310000 UTF-8 JSON bytes.",
+        "description": "With selected_store_id, Walmart/Target search uses Northfork; other stores use Xbyte and require a delivery address. One to three nonblank query strings, maximum 120 characters each; duplicates are trimmed/deduplicated. queries takes precedence over query. A five-digit ZIP is required through zip or location.postal_code. With configured key + retailer + full address, new shopping fetches use X-Byte/FoodSpark; otherwise the browser. No fallback after an X-Byte error. Request bodies are 1–10000 UTF-8 JSON bytes.",
         "additionalProperties": false,
         "allOf": [
           {
@@ -7497,7 +7508,9 @@
           "checkout_provider",
           "source_provider",
           "source_kind",
-          "requested_zip"
+          "requested_zip",
+          "physical_branch_zip",
+          "search_requirements"
         ],
         "properties": {
           "name": {
@@ -7582,6 +7595,63 @@
           },
           "store_branch_verified": {
             "type": "boolean"
+          },
+          "physical_branch_zip": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]{5}$",
+            "description": "Physical branch ZIP; distinct from requested_zip."
+          },
+          "search_requirements": {
+            "type": "object",
+            "required": [
+              "provider",
+              "full_address_required",
+              "required_fields",
+              "missing_fields",
+              "address_line2_required"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "northfork",
+                  "xbyte_foodspark"
+                ]
+              },
+              "full_address_required": {
+                "type": "boolean"
+              },
+              "required_fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "missing_fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "address_line2_required": {
+                "type": "boolean"
+              }
+            }
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Forwarded only when supplied by Northfork."
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Forwarded only when supplied by Northfork."
           }
         }
       },
@@ -7594,7 +7664,12 @@
           "provider_errors",
           "sources",
           "cache",
-          "delivery_serviceability_verified"
+          "delivery_serviceability_verified",
+          "requested_zip",
+          "retrieved_at",
+          "total_count",
+          "counts_by_source",
+          "counts_by_source_kind"
         ],
         "properties": {
           "status": {
@@ -7649,6 +7724,36 @@
           },
           "delivery_serviceability_verified": {
             "const": false
+          },
+          "requested_zip": {
+            "type": "string",
+            "pattern": "^[0-9]{5}$"
+          },
+          "retrieved_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC timestamp for the original retrieval; unchanged on cache hits."
+          },
+          "total_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Must equal stores.length."
+          },
+          "counts_by_source": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Counts keyed by source_provider."
+          },
+          "counts_by_source_kind": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Counts keyed by source_kind, such as live or vendor_directory."
           }
         }
       },
@@ -7683,7 +7788,8 @@
           "quantity",
           "offers",
           "comparisons",
-          "scope"
+          "scope",
+          "coverage"
         ],
         "properties": {
           "status": {
@@ -7730,6 +7836,38 @@
             "items": {
               "$ref": "#/components/schemas/OfferCheck"
             }
+          },
+          "coverage": {
+            "type": "object",
+            "required": [
+              "offers_received",
+              "pairs_checked",
+              "eligible_pairs",
+              "ineligible_pairs",
+              "missing_store_offers_included"
+            ],
+            "properties": {
+              "offers_received": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pairs_checked": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "eligible_pairs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "ineligible_pairs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "missing_store_offers_included": {
+                "type": "boolean",
+                "const": false
+              }
+            }
           }
         }
       },
@@ -7771,7 +7909,13 @@
                 "recommended",
                 "savings",
                 "status",
-                "comparisons"
+                "comparisons",
+                "quantity",
+                "current_product",
+                "recommended_product",
+                "product_differences",
+                "substitution_requires_approval",
+                "savings_eligibility"
               ],
               "properties": {
                 "line_id": {
@@ -7798,6 +7942,43 @@
                   "items": {
                     "$ref": "#/components/schemas/OfferCheck"
                   }
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 99
+                },
+                "current_product": {
+                  "type": "object",
+                  "description": "Original held offer product details."
+                },
+                "recommended_product": {
+                  "type": "object",
+                  "description": "Recommended held offer product details."
+                },
+                "product_differences": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "name",
+                      "brand",
+                      "size",
+                      "price_basis",
+                      "price_unit",
+                      "currency"
+                    ]
+                  }
+                },
+                "substitution_requires_approval": {
+                  "type": "boolean"
+                },
+                "savings_eligibility": {
+                  "type": "string",
+                  "enum": [
+                    "verified_equivalent",
+                    "no_verified_savings"
+                  ]
                 }
               }
             }
