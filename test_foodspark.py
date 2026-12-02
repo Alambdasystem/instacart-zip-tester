@@ -89,6 +89,7 @@ class FoodSparkRoutingTests(unittest.TestCase):
 
     def test_xbyte_quota_or_timeout_never_silently_switches_to_browser(self):
         failures = (
+            (HTTPError('https://example.invalid/search', 401, 'Synthetic auth failure', None, None), 'provider_authentication_failed'),
             (HTTPError('https://example.invalid/search', 429, 'Synthetic quota', None, None), 'provider_quota'),
             (TimeoutError('Synthetic timeout'), 'provider_timeout'),
         )
