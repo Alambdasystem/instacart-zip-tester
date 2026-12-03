@@ -73,6 +73,9 @@ class XbyteGroceryTests(unittest.TestCase):
         chips = self.row('Lays - Barbecue Flavor Potato Chips (7.75 Oz)', 15)
         eggs = self.row('Large Eggs', 16)
         milk_chocolate = self.row('Nestle Milk Chocolate Baking Chips', 17)
+        plantains = self.row('Plantain Bananas', 27)
+        self.assertEqual(xbyte._match_mode('bananas', plantains), 'category_fallback')
+        self.assertEqual(xbyte._match_mode('plantain bananas', plantains), 'all_title_terms')
         self.assertIsNone(xbyte._match_mode("Lay's Honey Barbecue Potato Chips Bag 7.75 oz", chips))
         self.assertEqual(xbyte._match_mode("Lay's Barbecue Potato Chips Bag 7.75 oz", chips),
                          'category_fallback')
