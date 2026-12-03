@@ -177,19 +177,25 @@ _MILK_VARIANTS = {'almond', 'chocolate', 'coconut', 'oat', 'soy', 'strawberry', 
 
 def _match_mode(query, row):
     raw_terms = re.findall(r'[a-z0-9]+', query.casefold())
+    raw_terms.extend('pct' + value.replace('.', '_')
+                     for value in re.findall(r'([0-9]+(?:\.[0-9]+)?)\s*%', query))
     terms = [term for term in raw_terms if len(term) > 1 and not term.isdigit()
              and term not in _PACKAGING_AND_SIZE_TERMS]
     if not terms:
         return None
-    title_words = [term for term in re.findall(r'[a-z0-9]+', str(row.get('Product Name') or '').casefold())
+    product_name = str(row.get('Product Name') or '').casefold()
+    title_words = [term for term in re.findall(r'[a-z0-9]+', product_name)
                    if len(term) > 1 and not term.isdigit() and term not in _PACKAGING_AND_SIZE_TERMS]
+    title_words.extend('pct' + value.replace('.', '_')
+                       for value in re.findall(r'([0-9]+(?:\.[0-9]+)?)\s*%', product_name))
     title_terms = set(title_words)
 
     def category_at_end(category):
-        return bool(title_words) and (
-            title_words[-1] == category
-            or (len(title_words) > 1 and title_words[-2] == category
-                and title_words[-1] in _PRODUCT_MODIFIERS)
+        category_words = [term for term in title_words if not term.startswith('pct')]
+        return bool(category_words) and (
+            category_words[-1] == category
+            or (len(category_words) > 1 and category_words[-2] == category
+                and category_words[-1] in _PRODUCT_MODIFIERS)
         )
 
     if all(term in title_terms for term in terms):

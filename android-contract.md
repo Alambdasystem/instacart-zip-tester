@@ -1,4 +1,4 @@
-# NeadZ Grocery API Contract — v0.18.4
+# NeadZ Grocery API Contract — v0.18.5
 
 This contract describes the active selected-store grocery flow. The only providers used for store discovery and product search are X-Byte and Northfork. Checkout always goes through Northfork. There is no FoodSpark-hosted URL, Instacart browser fallback, or provider retry on failure.
 
