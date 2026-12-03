@@ -64,6 +64,38 @@ class StoreSelectionTests(unittest.TestCase):
         self.assertEqual(self.stores.discover('63129')['cache']['hit'], True)
         self.client.stores.assert_called_once_with('63129')
 
+    def test_discovery_runs_providers_concurrently_and_reports_timings(self):
+        gate = threading.Barrier(2)
+        def northfork_discovery(_zip):
+            gate.wait(timeout=3)
+            return {'data': []}
+        self.client.stores.side_effect = northfork_discovery
+        live = [{'identifier': '118', 'name': 'Schnucks Telegraph',
+            'retailer_key': 'schnucks', 'zip': '63129',
+            'selection_id': 'xbyte:schnucks:118', 'provider': 'xbyte',
+            'source_provider': 'xbyte', 'source_kind': 'live_feed',
+            'product_provider': 'xbyte', 'checkout_provider': 'northfork',
+            'requested_zip': '63129', 'store_branch_verified': True}]
+        def xbyte_discovery(*_args):
+            gate.wait(timeout=3)
+            return live, False, 4, True
+        with patch('store_selection.discover_stores', side_effect=xbyte_discovery):
+            result = self.stores.discover('63129')
+        self.assertEqual(result['sources'][0]['pages_scanned'], 4)
+        self.assertFalse(result['sources'][0]['coverage_complete'])
+        self.assertIn('elapsed_ms', result['sources'][0])
+        self.assertIn('elapsed_ms', result['sources'][1])
+        self.assertEqual(result['stores'][0]['selection_id'], 'xbyte:schnucks:118')
+
+    def test_xbyte_discovery_page_count_is_aggregated_across_chains(self):
+        directory = {'stores': [
+            {'retailer_key': 'schnucks'}, {'retailer_key': 'dierbergs'}]}
+        stores = StoreSelection(lambda: self.client, directory=directory)
+        with patch('store_selection.discover_stores', side_effect=[([], False, 3, False), ([], False, 5, True)]):
+            result = stores.discover('63129')
+        self.assertEqual(result['sources'][0]['pages_scanned'], 8)
+        self.assertFalse(result['sources'][0]['coverage_complete'])
+
     def test_directory_zip_partition_and_partial_failure(self):
         self.client.stores.side_effect = CheckoutError('provider_timeout', 'Timeout')
         result = self.stores.discover('63129')
