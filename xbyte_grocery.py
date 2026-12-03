@@ -173,6 +173,31 @@ _CATEGORY_SYNONYMS = {
     'lay': {'lay', 'lays'}, 'lays': {'lay', 'lays'},
 }
 _MILK_VARIANTS = {'almond', 'chocolate', 'coconut', 'oat', 'soy', 'strawberry', 'vanilla'}
+_SIZE_PATTERN = re.compile(
+    r'(?<![a-z0-9])([0-9]+(?:\.[0-9]+)?)\s*'
+    r'(fluid\s*ounces?|fl\s*oz|gallons?|gal|ounces?|oz|pounds?|lbs?|lb|'
+    r'quarts?|qt|pints?|pt|liters?|litres?|l|milliliters?|ml)\b', re.I
+)
+_SIZE_TO_OZ = {
+    'fl oz': Decimal('1'), 'fluid ounce': Decimal('1'), 'fluid ounces': Decimal('1'),
+    'oz': Decimal('1'), 'ounce': Decimal('1'), 'ounces': Decimal('1'),
+    'gal': Decimal('128'), 'gallon': Decimal('128'), 'gallons': Decimal('128'),
+    'qt': Decimal('32'), 'quart': Decimal('32'), 'quarts': Decimal('32'),
+    'pt': Decimal('16'), 'pint': Decimal('16'), 'pints': Decimal('16'),
+    'lb': Decimal('16'), 'lbs': Decimal('16'), 'pound': Decimal('16'), 'pounds': Decimal('16'),
+    'l': Decimal('33.814'), 'liter': Decimal('33.814'), 'liters': Decimal('33.814'),
+    'litre': Decimal('33.814'), 'litres': Decimal('33.814'),
+    'ml': Decimal('0.033814'), 'milliliter': Decimal('0.033814'), 'milliliters': Decimal('0.033814'),
+}
+
+
+def _size_in_ounces(value):
+    match = _SIZE_PATTERN.search(str(value or '').casefold())
+    if not match:
+        return None
+    amount = Decimal(match.group(1))
+    unit = re.sub(r'\s+', ' ', match.group(2).casefold()).strip()
+    return amount * _SIZE_TO_OZ.get(unit, Decimal('1'))
 
 
 def _match_mode(query, row):
@@ -184,6 +209,14 @@ def _match_mode(query, row):
     if not terms:
         return None
     product_name = str(row.get('Product Name') or '').casefold()
+    requested_size = _size_in_ounces(query)
+    if requested_size is not None:
+        product_size_text = ' '.join((product_name,
+            str(row.get('Package Size Measure') or ''),
+            str(row.get('package Size Uom') or '')))
+        product_size = _size_in_ounces(product_size_text)
+        if product_size is None or requested_size != product_size:
+            return None
     title_words = [term for term in re.findall(r'[a-z0-9]+', product_name)
                    if len(term) > 1 and not term.isdigit() and term not in _PACKAGING_AND_SIZE_TERMS]
     title_words.extend('pct' + value.replace('.', '_')
