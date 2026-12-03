@@ -72,11 +72,14 @@ class XbyteGroceryTests(unittest.TestCase):
     def test_long_basket_label_falls_back_to_core_product_category(self):
         chips = self.row("Lay's Barbecue Potato Chips", 15)
         eggs = self.row('Large Eggs', 16)
+        milk_chocolate = self.row('Nestle Milk Chocolate Baking Chips', 17)
         self.assertEqual(xbyte._match_mode("Lay's Honey Barbecue Potato Chips Bag 7.75 oz", chips),
                          'category_fallback')
+        self.assertIsNone(xbyte._match_mode("Lay's Honey Barbecue Potato Chips Bag 7.75 oz", milk_chocolate))
         self.assertEqual(xbyte._match_mode('eggs large 12 count', eggs), 'all_title_terms')
         self.assertFalse(xbyte._matches('whole milk', self.row('Belgioioso Ricotta Cup', 17)))
-        self.assertFalse(xbyte._matches('milk', self.row('Nestle Milk Chocolate Baking Chips', 19)))
+        self.assertIsNone(xbyte._match_mode('2% reduced fat milk 1 gallon', milk_chocolate))
+        self.assertIsNone(xbyte._match_mode('milk', self.row('Horizon Chocolate Milk', 20)))
 
     def test_match_requires_query_words_in_product_title(self):
         ricotta = self.row('Belgioioso Ricotta Cup', 10)
