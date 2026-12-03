@@ -178,7 +178,7 @@ _MILK_VARIANTS = {'almond', 'chocolate', 'coconut', 'oat', 'soy', 'strawberry', 
 def _match_mode(query, row):
     raw_terms = re.findall(r'[a-z0-9]+', query.casefold())
     raw_terms.extend('pct' + value.replace('.', '_')
-                     for value in re.findall(r'([0-9]+(?:\\.[0-9]+)?)\\s*%', query))
+                     for value in re.findall(r'([0-9]+(?:\.[0-9]+)?)\s*%', query))
     terms = [term for term in raw_terms if len(term) > 1 and not term.isdigit()
              and term not in _PACKAGING_AND_SIZE_TERMS]
     if not terms:
@@ -187,7 +187,7 @@ def _match_mode(query, row):
     title_words = [term for term in re.findall(r'[a-z0-9]+', product_name)
                    if len(term) > 1 and not term.isdigit() and term not in _PACKAGING_AND_SIZE_TERMS]
     title_words.extend('pct' + value.replace('.', '_')
-                       for value in re.findall(r'([0-9]+(?:\\.[0-9]+)?)\\s*%', product_name))
+                       for value in re.findall(r'([0-9]+(?:\.[0-9]+)?)\s*%', product_name))
     title_terms = set(title_words)
 
     def category_at_end(category):
