@@ -111,12 +111,13 @@
                 "$ref": "#/components/schemas/SearchRequest"
               },
               "example": {
-                "zip": "63129",
+                "zip": "63131",
+                "selected_store_id": "xbyte:schnucks:209",
                 "queries": [
                   "milk",
                   "eggs"
                 ],
-                "retailer": "",
+                "retailer": "schnucks",
                 "allow_unverified_location": false
               }
             }
