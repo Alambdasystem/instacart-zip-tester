@@ -76,6 +76,7 @@ class XbyteGroceryTests(unittest.TestCase):
                          'category_fallback')
         self.assertEqual(xbyte._match_mode('eggs large 12 count', eggs), 'all_title_terms')
         self.assertFalse(xbyte._matches('whole milk', self.row('Belgioioso Ricotta Cup', 17)))
+        self.assertFalse(xbyte._matches('milk', self.row('Nestle Milk Chocolate Baking Chips', 19)))
 
     def test_match_requires_query_words_in_product_title(self):
         ricotta = self.row('Belgioioso Ricotta Cup', 10)
