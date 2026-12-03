@@ -1,4 +1,4 @@
-# NeadZ Grocery API Contract — v0.18.7
+# NeadZ Grocery API Contract — v0.18.8
 
 This contract describes the active selected-store grocery flow. The only providers used for store discovery and product search are X-Byte and Northfork. Checkout always goes through Northfork. There is no FoodSpark-hosted URL, Instacart browser fallback, or provider retry on failure.
 
@@ -6,7 +6,7 @@ This contract describes the active selected-store grocery flow. The only provide
 
 | User action | Route | Behavior |
 | --- | --- | --- |
-| Show stores for ZIP | `GET /api/v1/stores?zip=63129` | Combines X-Byte DL295 branch observations with eligible Northfork store candidates. `selection_id` is provider-specific and must be preserved. |
+| Show stores for ZIP | `GET /api/v1/stores?zip=63129` | Combines X-Byte DL295 branch observations with eligible Northfork store candidates concurrently. Each source reports `elapsed_ms`; X-Byte `pages_scanned` aggregates configured chains. `selection_id` is provider-specific and must be preserved. |
 | Search product at selected store | `POST /api/v1/search` | Requires the returned `selected_store_id`. Walmart/Target go to Northfork. Supported X-Byte chains go to `https://dl295.xbyteapi.com/grocery_Store_list`. |
 | Discover checkout branches | `GET /api/v1/checkout/stores?zip=63129` | Northfork checkout candidates, separate from X-Byte store IDs. |
 | Resolve checkout items | `POST /api/v1/checkout/resolve` | Maps selected products to Northfork product IDs for the chosen Northfork store. |
