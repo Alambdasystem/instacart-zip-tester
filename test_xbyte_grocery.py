@@ -58,6 +58,17 @@ class XbyteGroceryTests(unittest.TestCase):
         self.assertEqual([item['name'] for item in result['items']], ['Schnucks Whole Milk'])
         self.assertEqual(page.call_count, 2)
 
+    def test_search_finds_products_after_the_old_eight_page_cutoff(self):
+        empty_pages = [self.page([], next_page=True) for _ in range(8)]
+        final_page = self.page([self.row('Schnucks Whole Milk', 12)], next_page=False)
+        with patch.dict(os.environ, {'XBYTE_API_KEY': 'synthetic-key'}, clear=True), \
+             patch.object(xbyte, 'MAX_SEARCH_PAGES', 64), \
+             patch.object(xbyte, '_page', side_effect=[*((p, False) for p in empty_pages), (final_page, False)]) as page:
+            result = xbyte.search_live('63131', ['whole milk'], 'schnucks')
+        self.assertEqual([item['name'] for item in result['items']], ['Schnucks Whole Milk'])
+        self.assertTrue(result['coverage_complete'])
+        self.assertEqual(page.call_count, 9)
+
     def test_match_requires_query_words_in_product_title(self):
         ricotta = self.row('Belgioioso Ricotta Cup', 10)
         ricotta['Description'] = 'Made with whole milk'
