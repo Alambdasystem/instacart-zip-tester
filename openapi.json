@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Alambda Grocery API",
-    "version": "0.18.0",
-    "description": "Grocery workflow: ZIP store discovery combines the direct X-Byte DL295 grocery_Store_list feed with eligible Northfork store candidates. Select a returned store before searching. Product search routes Walmart/Target to Northfork and supported X-Byte chains to the direct DL295 feed. The X-Byte feed is paginated and has no effective keyword filter; product matching scans at most eight pages and marks partial coverage. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used."
+    "version": "0.18.1",
+    "description": "Grocery workflow: ZIP store discovery combines the direct X-Byte DL295 grocery_Store_list feed with eligible Northfork store candidates. Select a returned store before searching. Product search routes Walmart/Target to Northfork and supported X-Byte chains to the direct DL295 feed. The X-Byte feed is paginated and has no effective keyword filter; product matching scans up to 64 pages (~6,400 rows at the observed page size) within the 120-second request budget and marks partial coverage when the feed has more pages. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used."
   },
   "servers": [
     {
@@ -52,6 +52,16 @@
               }
             }
           },
+          "409": {
+            "description": "cancelled: explicit search cancellation; do not treat as an empty successful search.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "invalid_request: malformed input; location_required or location_unsupported: the selected supplier could not establish or support the requested location. No automatic relaxation or supplier fallback.",
             "content": {
@@ -91,16 +101,6 @@
                 }
               }
             }
-          },
-          "409": {
-            "description": "cancelled: explicit search cancellation; do not treat as an empty successful search.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         },
         "requestBody": {
@@ -122,7 +122,7 @@
             }
           }
         },
-        "description": "Requires selected_store_id from GET /api/v1/stores. Walmart and Target use Northfork product search; other currently supported X-Byte chains use https://dl295.xbyteapi.com/grocery_Store_list. ZIP is sufficient. X-Byte query terms are matched locally across at most eight pages because the feed does not filter by keyword. A bounded scan is marked incomplete; missing products are not confirmed unavailable. No FoodSpark URL, Instacart browser fallback, or alternate supplier retry is used.",
+        "description": "Requires selected_store_id from GET /api/v1/stores. Walmart and Target use Northfork product search; other currently supported X-Byte chains use https://dl295.xbyteapi.com/grocery_Store_list. ZIP is sufficient. X-Byte query terms are matched locally across up to 64 pages (~6,400 rows at the observed page size) because no product keyword filter is confirmed. A bounded scan is marked incomplete; missing products are not confirmed unavailable. No FoodSpark URL, Instacart browser fallback, or alternate supplier retry is used.",
         "security": []
       }
     },
@@ -144,8 +144,8 @@
               }
             }
           },
-          "422": {
-            "description": "invalid_request (invalid ZIP) or invalid_provider (unknown, non-retired provider).",
+          "410": {
+            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -154,8 +154,8 @@
               }
             }
           },
-          "410": {
-            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
+          "422": {
+            "description": "invalid_request (invalid ZIP) or invalid_provider (unknown, non-retired provider).",
             "content": {
               "application/json": {
                 "schema": {
@@ -428,8 +428,8 @@
               }
             }
           },
-          "422": {
-            "description": "invalid_request (invalid ZIP) or invalid_provider (unknown, non-retired provider).",
+          "410": {
+            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -438,8 +438,8 @@
               }
             }
           },
-          "410": {
-            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
+          "422": {
+            "description": "invalid_request (invalid ZIP) or invalid_provider (unknown, non-retired provider).",
             "content": {
               "application/json": {
                 "schema": {
@@ -565,7 +565,7 @@
               "type": "integer",
               "default": 50
             },
-            "description": "Clamped to 1\u2013100."
+            "description": "Clamped to 1–100."
           }
         ],
         "security": []
@@ -627,8 +627,8 @@
               }
             }
           },
-          "429": {
-            "description": "rate_limited: three live comparisons per minute per source IP. catalog/cache_only are exempt.",
+          "410": {
+            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -647,8 +647,8 @@
               }
             }
           },
-          "410": {
-            "description": "provider_removed: the selected provider is retired; no upstream request is sent.",
+          "429": {
+            "description": "rate_limited: three live comparisons per minute per source IP. catalog/cache_only are exempt.",
             "content": {
               "application/json": {
                 "schema": {
@@ -866,8 +866,8 @@
               }
             }
           },
-          "429": {
-            "description": "busy: two active or 32 retained jobs occupied; rate_limited: three creations per minute per source IP, including cache_only.",
+          "422": {
+            "description": "invalid_request: malformed location/query/mode; invalid_provider: providers field is not accepted.",
             "content": {
               "application/json": {
                 "schema": {
@@ -876,8 +876,8 @@
               }
             }
           },
-          "422": {
-            "description": "invalid_request: malformed location/query/mode; invalid_provider: providers field is not accepted.",
+          "429": {
+            "description": "busy: two active or 32 retained jobs occupied; rate_limited: three creations per minute per source IP, including cache_only.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1172,6 +1172,26 @@
               }
             }
           },
+          "404": {
+            "description": "Selected store was not returned; inspect safe candidates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestOutcome"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Store selection is ambiguous; select a returned store_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestOutcome"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid request or unsupported supplier operation",
             "content": {
@@ -1313,26 +1333,6 @@
                       ]
                     }
                   ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Selected store was not returned; inspect safe candidates",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderTestOutcome"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Store selection is ambiguous; select a returned store_id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderTestOutcome"
                 }
               }
             }
@@ -2031,14 +2031,14 @@
           "422": {
             "description": "Invalid product selection"
           },
+          "429": {
+            "description": "Checkout rate limit exceeded"
+          },
           "502": {
             "description": "Northfork request failed"
           },
           "503": {
             "description": "Northfork not configured"
-          },
-          "429": {
-            "description": "Checkout rate limit exceeded"
           }
         }
       }
@@ -2050,7 +2050,7 @@
           "Checkout"
         ],
         "summary": "Create a retailer cart handoff through Northfork",
-        "description": "Transfers explicitly selected Northfork products and quantities for the selected store. Returns Northfork\u2019s retailer-specific 3xx Location for the app/browser to open. Redirects are not followed and orders are never placed by this API.",
+        "description": "Transfers explicitly selected Northfork products and quantities for the selected store. Returns Northfork’s retailer-specific 3xx Location for the app/browser to open. Redirects are not followed and orders are never placed by this API.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2182,11 +2182,11 @@
           "422": {
             "description": "Invalid candidate selection"
           },
-          "502": {
-            "description": "Northfork did not return a valid HTTPS retailer cart handoff URL"
-          },
           "429": {
             "description": "Checkout rate limit exceeded"
+          },
+          "502": {
+            "description": "Northfork did not return a valid HTTPS retailer cart handoff URL"
           }
         }
       }
@@ -3131,7 +3131,7 @@
             "default": []
           }
         },
-        "description": "Local cart validation. Omitted lines and an empty array both produce an empty cart response. Reject duplicate (search_id,item_id) pairs; quantities are integer 1\u201399. No server basket is persisted."
+        "description": "Local cart validation. Omitted lines and an empty array both produce an empty cart response. Reject duplicate (search_id,item_id) pairs; quantities are integer 1–99. No server basket is persisted."
       },
       "CartProduct": {
         "allOf": [
