@@ -168,6 +168,11 @@ _PACKAGING_AND_SIZE_TERMS = {
 _PRODUCT_MODIFIERS = {
     'fat', 'fresh', 'large', 'medium', 'organic', 'reduced', 'small', 'whole',
 }
+_CATEGORY_SYNONYMS = {
+    'reduced': {'reduced', 'lowfat'}, 'fat': {'fat', 'lowfat'},
+    'lay': {'lay', 'lays'}, 'lays': {'lay', 'lays'},
+}
+_MILK_VARIANTS = {'almond', 'chocolate', 'coconut', 'oat', 'soy', 'strawberry', 'vanilla'}
 
 
 def _match_mode(query, row):
@@ -189,10 +194,21 @@ def _match_mode(query, row):
 
     if all(term in title_terms for term in terms):
         if len(terms) == 1 and terms[0] in ('milk', 'egg', 'eggs', 'chip', 'chips'):
+            if terms[0] == 'milk' and title_terms.intersection(_MILK_VARIANTS):
+                return None
             return 'all_title_terms' if category_at_end(terms[0]) else None
         return 'all_title_terms'
     category = next((term for term in reversed(terms) if term not in _PRODUCT_MODIFIERS), None)
     if category and category_at_end(category):
+        qualifiers = [term for term in terms if term != category and term not in _PRODUCT_MODIFIERS]
+        if qualifiers and not any(
+            title_terms.intersection(_CATEGORY_SYNONYMS.get(term, {term}))
+            for term in qualifiers
+        ):
+            return None
+        if category == 'milk' and not any(term in terms for term in _MILK_VARIANTS):
+            if title_terms.intersection(_MILK_VARIANTS):
+                return None
         return 'category_fallback'
     return None
 
