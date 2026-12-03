@@ -174,9 +174,9 @@ _CATEGORY_SYNONYMS = {
 }
 _MILK_VARIANTS = {'almond', 'chocolate', 'coconut', 'oat', 'soy', 'strawberry', 'vanilla'}
 _SIZE_PATTERN = re.compile(
-    r'(?<![a-z0-9])([0-9]+(?:\\.[0-9]+)?)\\s*'
-    r'(fluid\\s*ounces?|fl\\s*oz|gallons?|gal|ounces?|oz|pounds?|lbs?|lb|'
-    r'quarts?|qt|pints?|pt|liters?|litres?|l|milliliters?|ml)\\b', re.I
+    r'(?<![a-z0-9])([0-9]+(?:\.[0-9]+)?)\s*'
+    r'(fluid\s*ounces?|fl\s*oz|gallons?|gal|ounces?|oz|pounds?|lbs?|lb|'
+    r'quarts?|qt|pints?|pt|liters?|litres?|l|milliliters?|ml)\b', re.I
 )
 _SIZE_TO_OZ = {
     'fl oz': Decimal('1'), 'fluid ounce': Decimal('1'), 'fluid ounces': Decimal('1'),
@@ -196,7 +196,7 @@ def _size_in_ounces(value):
     if not match:
         return None
     amount = Decimal(match.group(1))
-    unit = re.sub(r'\\s+', ' ', match.group(2).casefold()).strip()
+    unit = re.sub(r'\s+', ' ', match.group(2).casefold()).strip()
     return amount * _SIZE_TO_OZ.get(unit, Decimal('1'))
 
 
