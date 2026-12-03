@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Alambda Grocery API",
-    "version": "0.18.1",
-    "description": "Grocery workflow: ZIP store discovery combines the direct X-Byte DL295 grocery_Store_list feed with eligible Northfork store candidates. Select a returned store before searching. Product search routes Walmart/Target to Northfork and supported X-Byte chains to the direct DL295 feed. The X-Byte feed is paginated and has no effective keyword filter; product matching scans up to 64 pages (~6,400 rows at the observed page size) within the 120-second request budget and marks partial coverage when the feed has more pages. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used."
+    "version": "0.18.2",
+    "description": "Grocery workflow: ZIP store discovery combines the direct X-Byte DL295 grocery_Store_list feed with eligible Northfork store candidates. Select a returned store before searching. Product search routes Walmart/Target to Northfork and supported X-Byte chains to the direct DL295 feed. The X-Byte feed is paginated and has no effective keyword filter; product matching scans at most eight pages and marks partial coverage when the feed has more pages. Long basket labels may return explicitly tagged category-level candidates when exact title matching finds no rows. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used."
   },
   "servers": [
     {
@@ -122,7 +122,7 @@
             }
           }
         },
-        "description": "Requires selected_store_id from GET /api/v1/stores. Walmart and Target use Northfork product search; other currently supported X-Byte chains use https://dl295.xbyteapi.com/grocery_Store_list. ZIP is sufficient. X-Byte query terms are matched locally across up to 64 pages (~6,400 rows at the observed page size) because no product keyword filter is confirmed. A bounded scan is marked incomplete; missing products are not confirmed unavailable. No FoodSpark URL, Instacart browser fallback, or alternate supplier retry is used.",
+        "description": "Requires selected_store_id from GET /api/v1/stores. Walmart and Target use Northfork product search; other currently supported X-Byte chains use https://dl295.xbyteapi.com/grocery_Store_list. ZIP is sufficient. X-Byte query terms are matched locally across up to eight pages because no product keyword filter is confirmed. A long basket label may return candidates tagged `query_match_type: category_fallback`; review brand, flavor, and size before selecting. A bounded scan is marked incomplete; missing products are not confirmed unavailable. No FoodSpark URL, Instacart browser fallback, or alternate supplier retry is used.",
         "security": []
       }
     },
@@ -2704,6 +2704,14 @@
           },
           "northfork_provider": {
             "type": "string"
+          },
+          "query_match_type": {
+            "type": "string",
+            "enum": [
+              "all_title_terms",
+              "category_fallback"
+            ],
+            "description": "Whether the product title matched all meaningful query terms or only the query’s core product/category term."
           }
         },
         "required": [

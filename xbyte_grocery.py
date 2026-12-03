@@ -24,9 +24,9 @@ from provider_session import request_context_id
 BASE_URL = 'https://dl295.xbyteapi.com/grocery_Store_list'
 MAX_RESPONSE_BYTES = 2_000_000
 REQUEST_TIMEOUT_SECONDS = 20
-# X-Byte's supplied feed has no confirmed product filter; scan deeper than the
-# former eight-page window while keeping coverage explicitly bounded.
-MAX_SEARCH_PAGES = 64
+# The supplied feed has no confirmed product filter. Keep the live scan bounded
+# and use a clearly labeled category fallback for long basket-line labels.
+MAX_SEARCH_PAGES = 8
 MAX_STORE_PAGES = 10
 PAGE_TTL_SECONDS = 300
 _PAGES = {}
@@ -159,13 +159,34 @@ def _price(row):
     return None, None
 
 
-def _matches(query, row):
-    terms = re.findall(r'[a-z0-9]+', query.casefold())
-    # Match the shopper's words against the product title. Searching the full
-    # description/category also matches incidental phrases (for example,
-    # "whole milk" in a ricotta description or "egg" in eggplant).
+_PACKAGING_AND_SIZE_TERMS = {
+    'bag', 'bags', 'box', 'boxes', 'bottle', 'bottles', 'can', 'cans', 'case',
+    'count', 'ct', 'each', 'fl', 'g', 'gal', 'gallon', 'gallons', 'jar', 'jars',
+    'kg', 'l', 'lb', 'lbs', 'liter', 'liters', 'ml', 'oz', 'ounce', 'ounces',
+    'pack', 'packs', 'piece', 'pieces', 'pk', 'pt', 'qt', 'size',
+}
+_PRODUCT_MODIFIERS = {
+    'fat', 'fresh', 'large', 'medium', 'organic', 'reduced', 'small', 'whole',
+}
+
+
+def _match_mode(query, row):
+    raw_terms = re.findall(r'[a-z0-9]+', query.casefold())
+    terms = [term for term in raw_terms if len(term) > 1 and not term.isdigit()
+             and term not in _PACKAGING_AND_SIZE_TERMS]
+    if not terms:
+        return None
     title_terms = set(re.findall(r'[a-z0-9]+', str(row.get('Product Name') or '').casefold()))
-    return bool(terms) and all(term in title_terms for term in terms)
+    if all(term in title_terms for term in terms):
+        return 'all_title_terms'
+    category = next((term for term in reversed(terms) if term not in _PRODUCT_MODIFIERS), None)
+    if category and category in title_terms:
+        return 'category_fallback'
+    return None
+
+
+def _matches(query, row):
+    return _match_mode(query, row) is not None
 
 
 def search_live(zip_code, queries, retailer, allow=False):
@@ -185,6 +206,7 @@ def search_live(zip_code, queries, retailer, allow=False):
         selected_branch = pieces[2]
 
     found = {query: [] for query in queries}
+    used_category_fallback = False
     hit_pages = fetched_pages = 0
     has_next = True
     total_records = None
@@ -209,8 +231,10 @@ def search_live(zip_code, queries, retailer, allow=False):
             if selected_branch and str(row.get('store_id') or '') != selected_branch:
                 continue
             for query in queries:
-                if _matches(query, row) and len(found[query]) < 20:
-                    found[query].append(row)
+                match_mode = _match_mode(query, row)
+                if match_mode and len(found[query]) < 20:
+                    found[query].append((row, match_mode))
+                    used_category_fallback = used_category_fallback or match_mode == 'category_fallback'
         # The feed has no keyword filter. Keep scanning the bounded page range
         # so early incidental matches do not hide stronger products later.
         if not has_next:
@@ -219,7 +243,7 @@ def search_live(zip_code, queries, retailer, allow=False):
     result_items = []
     verified_branch = False
     for query, rows in found.items():
-        for row in rows:
+        for row, match_mode in rows:
             price, price_field = _price(row)
             if price is None:
                 continue
@@ -244,6 +268,7 @@ def search_live(zip_code, queries, retailer, allow=False):
                 'external_id': identifier, 'provider_location_id': store_id or None,
                 'selected_store_id': selection_id or '', 'price_basis': 'unspecified',
                 'price_basis_verified': False, 'price_unit': None,
+                'query_match_type': match_mode,
                 'promotion_text': row.get('Deal Price'), 'price_field': price_field,
             })
     complete = not has_next
@@ -264,7 +289,7 @@ def search_live(zip_code, queries, retailer, allow=False):
             'store_branch_verified': verified_branch if selected_branch else False,
             'delivery_serviceability_verified': False,
         },
-        'warnings': [warning] if warning else [],
+        'warnings': ([warning] if warning else []) + (['Some results matched the core product/category term only; review the product title, brand, flavor, and size before selecting.'] if used_category_fallback else []),
         'retailers': [{'id': retailer, 'name': chain, 'products_returned': len(result_items)}],
         'diagnostics': [{'provider': 'xbyte', 'pages_scanned': page,
                          'pages_fetched': fetched_pages, 'page_cache_hits': hit_pages,
