@@ -2711,7 +2711,7 @@
               "all_title_terms",
               "category_fallback"
             ],
-            "description": "Whether the product title matched all meaningful query terms or only the query’s title-ending core product/category term plus all meaningful query qualifiers, including brand, flavor, type, and size, including size percentages."
+            "description": "Whether the product title matched all meaningful query terms or only the query’s title-ending core product/category term plus all meaningful query qualifiers, including brand, flavor, type, and size percentages."
           }
         },
         "required": [
