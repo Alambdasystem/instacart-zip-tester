@@ -173,6 +173,10 @@ _CATEGORY_SYNONYMS = {
     'lay': {'lay', 'lays'}, 'lays': {'lay', 'lays'},
 }
 _MILK_VARIANTS = {'almond', 'chocolate', 'coconut', 'oat', 'soy', 'strawberry', 'vanilla'}
+_CATEGORY_VARIANT_TERMS = {
+    'banana': {'plantain'}, 'bananas': {'plantain'},
+    'egg': {'duck', 'quail'}, 'eggs': {'duck', 'quail'},
+}
 _SIZE_PATTERN = re.compile(
     r'(?<![a-z0-9])([0-9]+(?:\.[0-9]+)?)\s*'
     r'(fluid\s*ounces?|fl\s*oz|gallons?|gal|ounces?|oz|pounds?|lbs?|lb|'
@@ -232,6 +236,9 @@ def _match_mode(query, row):
         )
 
     if all(term in title_terms for term in terms):
+        variants = _CATEGORY_VARIANT_TERMS.get(terms[-1], set())
+        if variants.intersection(title_terms) and not variants.intersection(terms):
+            return 'category_fallback'
         if len(terms) == 1 and terms[0] in ('milk', 'egg', 'eggs', 'chip', 'chips'):
             if terms[0] == 'milk' and title_terms.intersection(_MILK_VARIANTS):
                 return None
