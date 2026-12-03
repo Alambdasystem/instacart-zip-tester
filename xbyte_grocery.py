@@ -24,7 +24,9 @@ from provider_session import request_context_id
 BASE_URL = 'https://dl295.xbyteapi.com/grocery_Store_list'
 MAX_RESPONSE_BYTES = 2_000_000
 REQUEST_TIMEOUT_SECONDS = 20
-MAX_SEARCH_PAGES = 8
+# X-Byte's supplied feed has no confirmed product filter; scan deeper than the
+# former eight-page window while keeping coverage explicitly bounded.
+MAX_SEARCH_PAGES = 64
 MAX_STORE_PAGES = 10
 PAGE_TTL_SECONDS = 300
 _PAGES = {}
