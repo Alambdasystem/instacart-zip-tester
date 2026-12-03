@@ -1,4 +1,4 @@
-# NeadZ Grocery API Contract — v0.18.0
+# NeadZ Grocery API Contract — v0.18.1
 
 This contract describes the active selected-store grocery flow. The only providers used for store discovery and product search are X-Byte and Northfork. Checkout always goes through Northfork. There is no FoodSpark-hosted URL, Instacart browser fallback, or provider retry on failure.
 
@@ -16,7 +16,7 @@ This contract describes the active selected-store grocery flow. The only provide
 
 ## X-Byte feed and coverage
 
-The server sends the X-Byte key to the exact `https://dl295.xbyteapi.com/grocery_Store_list` URL with `apikey`, `Chain`, `zipcode`, and `Page`. The feed is paginated and does not provide a dependable keyword filter, so the API matches query terms locally over up to eight pages. Preserve `coverage_complete`, `warnings`, and provider diagnostics. An incomplete scan means missing products are unknown, not unavailable.
+The server sends the X-Byte key to the exact `https://dl295.xbyteapi.com/grocery_Store_list` URL with `apikey`, `Chain`, `zipcode`, and `Page`. The feed is paginated and no product keyword filter is confirmed, so the API matches query terms locally over up to 64 pages (about 6,400 rows at the observed page size) within the 120-second request budget. Preserve `coverage_complete`, `warnings`, and provider diagnostics. An incomplete scan means missing products are unknown, not unavailable.
 
 Configure the credential on the server as `XBYTE_API_KEY` or `XBYTE_GROCERY_API_KEY`. Never place credentials in the mobile app or logs.
 
