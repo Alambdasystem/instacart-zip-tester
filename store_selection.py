@@ -1,8 +1,10 @@
 """Combined store selection with explicit supplier routing and provenance."""
 import hashlib
+import contextvars
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -36,34 +38,26 @@ class StoreSelection:
         self.cache = {}
         self.lock = threading.RLock()
 
-    def discover(self, zip_code):
-        now = self.clock()
-        with self.lock:
-            cached = self.cache.get(zip_code)
-            if cached and now - cached[0] < 300:
-                return {**cached[1], 'cache': {'hit': True, 'age_seconds': int(now - cached[0])}}
-        stores = []
-        errors = []
-        pages_scanned = 0
-        chains = sorted({str(row.get('retailer_key') or '').casefold()
-                         for row in self.directory.get('stores', [])
-                         if chain_name(row.get('retailer_key'))})
-        xbyte_coverage_complete = bool(chains)
-        # The X-Byte grocery endpoint exposes branch identity on its paginated
-        # product feed. Use its first ZIP/chain page for live branch candidates.
+    def _discover_xbyte(self, zip_code, chains):
+        stores, errors, pages_scanned = [], [], 0
+        coverage_complete = bool(chains)
+        started = time.monotonic()
         for retailer in chains:
             try:
-                live_rows, _, pages_scanned, has_more = discover_stores(zip_code, chain_name(retailer))
+                live_rows, _, pages, has_more = discover_stores(zip_code, chain_name(retailer))
                 stores.extend(live_rows)
+                pages_scanned += pages
                 if has_more:
-                    xbyte_coverage_complete = False
+                    coverage_complete = False
                     errors.append({'provider': 'xbyte', 'code': 'pagination_truncated'})
             except XbyteError as error:
-                xbyte_coverage_complete = False
+                coverage_complete = False
                 errors.append({'provider': 'xbyte', 'code': error.code})
-        # Do not inject a static/old branch list when live X-Byte has no row.
-        # Northfork-only rows for X-Byte retailers are also omitted here because
-        # their Northfork IDs cannot safely be used for X-Byte product search.
+        return stores, errors, pages_scanned, coverage_complete, round((time.monotonic() - started) * 1000)
+
+    def _discover_northfork(self, zip_code):
+        stores, errors = [], []
+        started = time.monotonic()
         try:
             payload = self.client_factory().stores(zip_code)
             rows = payload.get('data')
@@ -85,14 +79,38 @@ class StoreSelection:
                 errors.append({'provider': 'northfork', 'code': 'pagination_truncated'})
         except CheckoutError as error:
             errors.append({'provider': 'northfork', 'code': error.code})
+        return stores, errors, round((time.monotonic() - started) * 1000)
+
+    def discover(self, zip_code):
+        now = self.clock()
+        with self.lock:
+            cached = self.cache.get(zip_code)
+            if cached and now - cached[0] < 300:
+                return {**cached[1], 'cache': {'hit': True, 'age_seconds': int(now - cached[0])}}
+        chains = sorted({str(row.get('retailer_key') or '').casefold()
+                         for row in self.directory.get('stores', [])
+                         if chain_name(row.get('retailer_key'))})
+        # These suppliers are independent. Carry the request context into both
+        # workers so request ID and deadline behavior remain consistent.
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            xbyte_context = contextvars.copy_context()
+            northfork_context = contextvars.copy_context()
+            xbyte_future = executor.submit(xbyte_context.run, self._discover_xbyte, zip_code, chains)
+            northfork_future = executor.submit(northfork_context.run, self._discover_northfork, zip_code)
+            xbyte_stores, xbyte_errors, pages_scanned, xbyte_coverage_complete, xbyte_elapsed_ms = xbyte_future.result()
+            northfork_stores, northfork_errors, northfork_elapsed_ms = northfork_future.result()
+        stores = xbyte_stores + northfork_stores
+        errors = xbyte_errors + northfork_errors
         # Cross-provider IDs and incomplete branch labels are kept distinct.
         unique = {row['selection_id']: row for row in stores}
         result = {'status': 'partial' if errors else 'ok', 'zip': zip_code,
             'stores': list(unique.values()), 'provider_errors': errors,
             'sources': [{'provider': 'xbyte', 'mode': 'direct_dl295_grocery_Store_list',
                          'pages_scanned': pages_scanned,
-                         'coverage_complete': xbyte_coverage_complete},
-                        {'provider': 'northfork', 'mode': 'live'}],
+                         'coverage_complete': xbyte_coverage_complete,
+                         'elapsed_ms': xbyte_elapsed_ms},
+                        {'provider': 'northfork', 'mode': 'live',
+                         'elapsed_ms': northfork_elapsed_ms}],
             'cache': {'hit': False, 'age_seconds': 0},
             'delivery_serviceability_verified': False}
         if not any(error['code'] != 'pagination_truncated' for error in errors):
