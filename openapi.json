@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Alambda Grocery API",
-    "version": "0.18.5",
-    "description": "Grocery workflow: ZIP store discovery combines the direct X-Byte DL295 grocery_Store_list feed with eligible Northfork store candidates. Select a returned store before searching. Product search routes Walmart/Target to Northfork and supported X-Byte chains to the direct DL295 feed. The X-Byte feed is paginated and has no effective keyword filter; product matching scans at most eight pages and marks partial coverage when the feed has more pages. Long basket labels may return explicitly tagged category-level candidates when exact title matching finds no rows. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used."
+    "version": "0.18.6",
+    "description": "Grocery workflow: ZIP store discovery combines the direct X-Byte DL295 grocery_Store_list feed with eligible Northfork store candidates. Select a returned store before searching. Product search routes Walmart/Target to Northfork and supported X-Byte chains to the direct DL295 feed. The X-Byte feed is paginated and has no effective keyword filter; product matching scans at most eight pages and marks partial coverage when the feed has more pages. Long basket labels may return explicitly tagged category-level candidates only when all meaningful requested qualifiers match; missing brand, flavor, type, or size qualifiers are excluded. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used."
   },
   "servers": [
     {
@@ -2711,7 +2711,7 @@
               "all_title_terms",
               "category_fallback"
             ],
-            "description": "Whether the product title matched all meaningful query terms or only the query’s title-ending core product/category term plus a matching query qualifier, including size percentages."
+            "description": "Whether the product title matched all meaningful query terms or only the query’s title-ending core product/category term plus all meaningful query qualifiers, including brand, flavor, type, and size percentages."
           }
         },
         "required": [

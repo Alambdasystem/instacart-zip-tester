@@ -206,8 +206,10 @@ def _match_mode(query, row):
         return 'all_title_terms'
     category = next((term for term in reversed(terms) if term not in _PRODUCT_MODIFIERS), None)
     if category and category_at_end(category):
+        # Require every requested qualifier so a flavor/size mismatch cannot
+        # pass as a category-level substitute (for example, BBQ for Honey BBQ).
         qualifiers = [term for term in terms if term != category and term not in _PRODUCT_MODIFIERS]
-        if qualifiers and not any(
+        if qualifiers and not all(
             title_terms.intersection(_CATEGORY_SYNONYMS.get(term, {term}))
             for term in qualifiers
         ):

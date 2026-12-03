@@ -1,4 +1,4 @@
-# NeadZ Grocery API Contract — v0.18.5
+# NeadZ Grocery API Contract — v0.18.6
 
 This contract describes the active selected-store grocery flow. The only providers used for store discovery and product search are X-Byte and Northfork. Checkout always goes through Northfork. There is no FoodSpark-hosted URL, Instacart browser fallback, or provider retry on failure.
 
@@ -16,7 +16,7 @@ This contract describes the active selected-store grocery flow. The only provide
 
 ## X-Byte feed and coverage
 
-The server sends the X-Byte key to the exact `https://dl295.xbyteapi.com/grocery_Store_list` URL with `apikey`, `Chain`, `zipcode`, and `Page`. The feed is paginated and does not provide a confirmed keyword filter, so the API matches query terms locally over up to eight pages. A long basket label may return candidates tagged `query_match_type: category_fallback` when exact title matching finds no rows; the shopper must review brand, flavor, and size before selecting. Preserve `coverage_complete`, `warnings`, and provider diagnostics. An incomplete scan means missing products are unknown, not unavailable. Preserve `coverage_complete`, `warnings`, and provider diagnostics. An incomplete scan means missing products are unknown, not unavailable.
+The server sends the X-Byte key to the exact `https://dl295.xbyteapi.com/grocery_Store_list` URL with `apikey`, `Chain`, `zipcode`, and `Page`. The feed is paginated and does not provide a confirmed keyword filter, so the API matches query terms locally over up to eight pages. A long basket label may return candidates tagged `query_match_type: category_fallback` only when all meaningful requested qualifiers match the product title. Rows missing requested brand, flavor, type, or size qualifiers are excluded; shoppers must still review the returned title and size before selecting. Preserve `coverage_complete`, `warnings`, and provider diagnostics. An incomplete scan means missing products are unknown, not unavailable.
 
 Configure the credential on the server as `XBYTE_API_KEY` or `XBYTE_GROCERY_API_KEY`. Never place credentials in the mobile app or logs.
 
