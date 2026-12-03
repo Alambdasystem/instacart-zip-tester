@@ -2,7 +2,7 @@
 
 ## Active grocery flow
 
-The API uses only X-Byte and Northfork for store discovery and product search. Northfork handles every checkout resolve and handoff.
+The API uses only X-Byte and Northfork for store discovery and product search. Northfork handles every checkout resolve and handoff. Store discovery calls the independent providers concurrently and reports per-provider elapsed milliseconds; X-Byte page counts aggregate across configured chains.
 
 | Step | Route | Provider behavior |
 | --- | --- | --- |
