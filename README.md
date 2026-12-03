@@ -14,7 +14,7 @@ The API uses only X-Byte and Northfork for store discovery and product search. N
 
 ### X-Byte feed behavior
 
-The supplied DL295 endpoint accepts `apikey`, `Chain`, `zipcode`, and `Page`. It returns a paginated feed; keyword parameters are not relied on. The API locally matches product terms across a bounded scan of up to eight pages. Responses disclose `coverage_complete` and warnings when the feed was not exhausted. A missing result in an incomplete scan does not prove that the product is unavailable.
+The supplied DL295 endpoint accepts `apikey`, `Chain`, `zipcode`, and `Page`. It returns a paginated feed; keyword parameters are not relied on. The API locally matches product terms across up to 64 pages (about 6,400 rows at the observed page size), within the 120-second request budget. Responses disclose `coverage_complete` and warnings when the feed was not exhausted. A missing result in an incomplete scan does not prove that the product is unavailable. X-Byte has not yet confirmed a server-side product filter; if a product appears beyond this scan window, the response remains explicitly incomplete.
 
 The X-Byte key is server-side only. Configure `XBYTE_API_KEY` (or `XBYTE_GROCERY_API_KEY`). Never put the key in the app, logs, screenshots, or URLs shared with users.
 
