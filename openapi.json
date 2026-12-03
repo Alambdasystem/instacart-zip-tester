@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Alambda Grocery API",
-    "version": "0.18.7",
-    "description": "Grocery workflow: ZIP store discovery combines the direct X-Byte DL295 grocery_Store_list feed with eligible Northfork store candidates. Select a returned store before searching. Product search routes Walmart/Target to Northfork and supported X-Byte chains to the direct DL295 feed. The X-Byte feed is paginated and has no effective keyword filter; product matching scans at most eight pages and marks partial coverage when the feed has more pages. Long basket labels may return explicitly tagged category-level candidates only when all meaningful requested qualifiers match; missing brand, flavor, type, or package-size qualifiers are excluded. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used."
+    "version": "0.18.8",
+    "description": "Grocery workflow: ZIP store discovery combines the direct X-Byte DL295 grocery_Store_list feed with eligible Northfork store candidates. Select a returned store before searching. Product search routes Walmart/Target to Northfork and supported X-Byte chains to the direct DL295 feed. The X-Byte feed is paginated and has no effective keyword filter; product matching scans at most eight pages and marks partial coverage when the feed has more pages. Long basket labels may return explicitly tagged category-level candidates only when all meaningful requested qualifiers match; missing brand, flavor, type, or package-size qualifiers are excluded. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used. Store discovery calls X-Byte and Northfork concurrently and reports per-provider elapsed_ms; X-Byte pages_scanned aggregates configured chains."
   },
   "servers": [
     {
@@ -7632,7 +7632,35 @@
           "sources": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "xbyte",
+                    "northfork"
+                  ]
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "elapsed_ms": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pages_scanned": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "coverage_complete": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "provider",
+                "mode",
+                "elapsed_ms"
+              ]
             }
           },
           "cache": {
