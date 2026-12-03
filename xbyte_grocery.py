@@ -176,11 +176,23 @@ def _match_mode(query, row):
              and term not in _PACKAGING_AND_SIZE_TERMS]
     if not terms:
         return None
-    title_terms = set(re.findall(r'[a-z0-9]+', str(row.get('Product Name') or '').casefold()))
+    title_words = [term for term in re.findall(r'[a-z0-9]+', str(row.get('Product Name') or '').casefold())
+                   if len(term) > 1 and not term.isdigit() and term not in _PACKAGING_AND_SIZE_TERMS]
+    title_terms = set(title_words)
+
+    def category_at_end(category):
+        return bool(title_words) and (
+            title_words[-1] == category
+            or (len(title_words) > 1 and title_words[-2] == category
+                and title_words[-1] in _PRODUCT_MODIFIERS)
+        )
+
     if all(term in title_terms for term in terms):
+        if len(terms) == 1 and terms[0] in ('milk', 'egg', 'eggs', 'chip', 'chips'):
+            return 'all_title_terms' if category_at_end(terms[0]) else None
         return 'all_title_terms'
     category = next((term for term in reversed(terms) if term not in _PRODUCT_MODIFIERS), None)
-    if category and category in title_terms:
+    if category and category_at_end(category):
         return 'category_fallback'
     return None
 
