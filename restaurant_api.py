@@ -15,12 +15,13 @@ PROVIDERS = {
 
 
 class RestaurantAPIError(Exception):
-    def __init__(self, http_status, code, message, upstream_status=None):
+    def __init__(self, http_status, code, message, upstream_status=None, upstream_message=None):
         super().__init__(message)
         self.http_status = http_status
         self.code = code
         self.message = message
         self.upstream_status = upstream_status
+        self.upstream_message = upstream_message
 
 
 def _credentials():
@@ -41,6 +42,30 @@ def _sanitize_upstream(value):
     return value
 
 
+def _provider_error_message(exc, key):
+    try:
+        raw = exc.read(4096)
+    except OSError:
+        raw = b""
+    message = ""
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        payload = None
+    if isinstance(payload, dict):
+        for field in ("message", "error", "detail", "reason"):
+            value = payload.get(field)
+            if isinstance(value, str) and value.strip():
+                message = value.strip()
+                break
+    if not message:
+        message = raw.decode("utf-8", errors="replace").strip()
+    if key:
+        message = message.replace(key, "<redacted>")
+    message = re.sub(r"(?i)(apikey=)[^&\s]+", r"\1<redacted>", message)
+    return message[:300] or None
+
+
 def _provider(provider):
     if not isinstance(provider, str) or provider.lower() not in PROVIDERS:
         raise RestaurantAPIError(422, "invalid_provider", "provider must be ubereats or doordash.")
@@ -52,7 +77,7 @@ def _fetch(path, params):
     if not key:
         raise RestaurantAPIError(503, "provider_not_configured", "Restaurant search is not configured.")
     query = urlencode({"apikey": key, **params})
-    request = Request(f"{UPSTREAM}/{path}?{query}", headers={"Accept": "application/json", "User-Agent": "AlambdaRestaurantAPI/1.0"})
+    request = Request(f"{UPSTREAM}/{path}?{query}", headers={"Accept": "*/*", "User-Agent": "Mozilla/5.0 (compatible; AlambdaRestaurantAPI/1.0)"})
     try:
         with urlopen(request, timeout=20) as response:
             raw = response.read(5_000_001)
@@ -61,7 +86,8 @@ def _fetch(path, params):
     except RestaurantAPIError:
         raise
     except HTTPError as exc:
-        raise RestaurantAPIError(502, "provider_http_error", "The restaurant provider could not complete the request.", upstream_status=exc.code) from exc
+        message = _provider_error_message(exc, key)
+        raise RestaurantAPIError(502, "provider_http_error", "The restaurant provider could not complete the request.", upstream_status=exc.code, upstream_message=message) from exc
     except (URLError, TimeoutError, OSError) as exc:
         raise RestaurantAPIError(502, "provider_unavailable", "The restaurant provider is temporarily unavailable.") from exc
     try:
