@@ -36,7 +36,7 @@ def _sanitize_upstream(value):
     if isinstance(value, list):
         return [_sanitize_upstream(item) for item in value]
     if isinstance(value, str):
-        return re.sub(r"(?i)([?&]apikey=)[^&\\s]+", r"\\1<redacted>", value)
+        return re.sub(r"(?i)([?&]apikey=)[^&\s]+", r"\1<redacted>", value)
     return value
 
 
@@ -69,6 +69,13 @@ def _fetch(path, params):
         raise RestaurantAPIError(502, "provider_invalid_response", "The restaurant provider returned invalid JSON.") from exc
     if not isinstance(data, (dict, list)):
         raise RestaurantAPIError(502, "provider_invalid_response", "The restaurant provider returned an unexpected response.")
+    if isinstance(data, dict) and "status_code" in data:
+        try:
+            status = int(data["status_code"])
+        except (TypeError, ValueError):
+            status = 0
+        if not 200 <= status < 300:
+            raise RestaurantAPIError(502, "provider_request_rejected", "The restaurant provider rejected the request.")
     return _sanitize_upstream(data)
 
 
