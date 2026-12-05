@@ -55,6 +55,11 @@ class RestaurantAPITests(unittest.TestCase):
             api.menu("ubereats", "https://www.doordash.com/store/sample")
         self.assertEqual(raised.exception.code, "invalid_restaurant_url")
 
+    def test_rejects_malformed_menu_url_without_server_error(self):
+        with self.assertRaises(api.RestaurantAPIError) as raised:
+            api.menu("ubereats", "https://www.ubereats.com:bad/store/sample")
+        self.assertEqual(raised.exception.http_status, 422)
+
     def test_rejects_invalid_search_inputs(self):
         with self.assertRaises(api.RestaurantAPIError):
             api.search("ubereats", "burgers", "6313", 1)
