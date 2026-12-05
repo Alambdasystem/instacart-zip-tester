@@ -3288,6 +3288,10 @@
           },
           "location": {
             "$ref": "#/components/schemas/Location"
+          },
+          "upstream_status": {
+            "type": "integer",
+            "description": "HTTP status returned by the supplier, when available."
           }
         },
         "anyOf": [
