@@ -1,4 +1,4 @@
-# NeadZ Grocery API Contract — v0.18.9
+# NeadZ Grocery and Restaurant API Contract — v0.19.0
 
 This contract describes the active selected-store grocery flow. The only providers used for store discovery and product search are X-Byte and Northfork. Checkout always goes through Northfork. There is no FoodSpark-hosted URL, Instacart browser fallback, or provider retry on failure.
 
@@ -13,6 +13,21 @@ This contract describes the active selected-store grocery flow. The only provide
 | Open the retailer cart | `POST /api/v1/checkout/handoff` | Sends chosen Northfork IDs and quantities to Northfork and returns its handoff URL. The API does not place an order. |
 
 `POST /api/v1/search` accepts one to three queries, a five-digit ZIP, and a `selected_store_id` returned for that ZIP. Do not require a street address. The retailer and supplier come from the selected store; do not let the app silently substitute a different provider or retailer. If supplier search fails, display the returned error and request ID; do not show cached discovery data as a selected-store result.
+
+## Restaurant discovery and menu flow (Uber Eats / DoorDash)
+
+Use the same Alambda base URL as the grocery API: `https://alambda-grocery-api.onrender.com`. The app calls Alambda; Alambda calls X-Byte's restaurant endpoints server-side. Do not call X-Byte directly from the app or embed its API key.
+
+| User action | Route | Supplier route |
+| --- | --- | --- |
+| Search restaurants | `GET /api/v1/restaurants/search?provider=ubereats&keyword=burgers&zip=63131&page=1` | `https://dl295.xbyteapi.com/restaurant_list` |
+| Load a selected restaurant's menu | `GET /api/v1/restaurants/menu?provider=ubereats&restaurant_url=<URL-encoded restaurant_url>` | `https://dl295.xbyteapi.com/restaurant_menu` |
+
+Use `provider=doordash` for DoorDash. X-Byte's test email specifies restaurant-search coverage for ZIPs 63131, 63103, and 63113; the restaurant-menu endpoint is configured for the 63131 address. Search returns the supplier response in `data`; restaurant records are `data.response.results[]` with fields such as `Restaurant Name`, `Restaurant Url`, `Restaurant ID`, `Rating`, `Review Count`, and `Delivery ETA`. The page fields are `data.response['Page Number']` and `data.response['Has Next Page']`. Preserve the returned `Restaurant Url` and pass it URL-encoded to the menu route. Uber Eats menu entries are under `data.response.results.category_list[].['Item List'][]`; DoorDash menu entries are under `data.response.results.Menus[].category_list[].['Item List'][]`. Menu item image URLs and observed price strings are preserved. The API removes supplier diagnostic request URLs from `data` because they echo the API key.
+
+The API uses its server-side `XBYTE_RESTAURANT_API_KEY`, or the existing `XBYTE_API_KEY` / `XBYTE_GROCERY_API_KEY` credential if the dedicated key is unset. The credential is sent upstream as `apikey`; it never belongs in the mobile app.
+
+ZIP is search context only. Restaurant branch location and delivery eligibility are not verified. Menu prices are observations and may change; options, fees, taxes, and checkout totals are not represented as verified. These routes discover listings and menus only: they do not create an Uber Eats/DoorDash cart or place an order. The restaurant search path is separate from Northfork grocery checkout.
 
 ## X-Byte feed and coverage
 
