@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Alambda Grocery API",
-    "version": "0.18.9",
-    "description": "Grocery workflow: ZIP store discovery combines the direct X-Byte DL295 grocery_Store_list feed with eligible Northfork store candidates. Select a returned store before searching. Product search routes Walmart/Target to Northfork and supported X-Byte chains to the direct DL295 feed. The X-Byte feed is paginated and has no effective keyword filter; product matching scans at most eight pages and marks partial coverage when the feed has more pages. Long basket labels may return explicitly tagged category-level candidates only when all meaningful requested qualifiers match; missing brand, flavor, type, or package-size qualifiers are excluded. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used. Store discovery calls X-Byte and Northfork concurrently and reports per-provider elapsed_ms; X-Byte pages_scanned aggregates configured chains."
+    "version": "0.19.0",
+    "description": "Grocery workflow: ZIP store discovery combines the direct X-Byte DL295 grocery_Store_list feed with eligible Northfork store candidates. Select a returned store before searching. Product search routes Walmart/Target to Northfork and supported X-Byte chains to the direct DL295 feed. The X-Byte feed is paginated and has no effective keyword filter; product matching scans at most eight pages and marks partial coverage when the feed has more pages. Long basket labels may return explicitly tagged category-level candidates only when all meaningful requested qualifiers match; missing brand, flavor, type, or package-size qualifiers are excluded. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used. Store discovery calls X-Byte and Northfork concurrently and reports per-provider elapsed_ms; X-Byte pages_scanned aggregates configured chains. Separate restaurant discovery uses server-side X-Byte DL295 restaurant_list and restaurant_menu endpoints for Uber Eats and DoorDash; restaurant routes preserve the supplier response and explicitly do not verify branch location or delivery eligibility."
   },
   "servers": [
     {
@@ -31,6 +31,10 @@
     {
       "name": "Provider tests",
       "description": "Isolated supplier observations; no quote, cart or catalog writes."
+    },
+    {
+      "name": "Restaurants",
+      "description": "Uber Eats and DoorDash restaurant discovery and menu proxy. Prices and location are provider observations, not checkout or delivery guarantees."
     }
   ],
   "paths": {
@@ -2434,6 +2438,206 @@
           },
           "422": {
             "description": "Invalid references or request."
+          }
+        }
+      }
+    },
+    "/api/v1/restaurants/search": {
+      "get": {
+        "operationId": "searchRestaurants",
+        "tags": [
+          "Restaurants"
+        ],
+        "summary": "Search restaurants by keyword and ZIP",
+        "description": "Proxies X-Byte restaurant_list server-side. The supplier response is preserved in data. Returned ZIP is search context only; branch location and delivery eligibility are not verified. Page through results using the supplier's pagination fields in data.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ubereats",
+                "doordash"
+              ]
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "example": "burgers"
+          },
+          {
+            "name": "zip",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{5}$"
+            },
+            "example": "63131"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Restaurant candidates and provider-native listing payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestaurantSearchResponse"
+                },
+                "example": {
+                  "provider": "ubereats",
+                  "keyword": "burgers",
+                  "zip": "63131",
+                  "page": 1,
+                  "location": {
+                    "requested_zip": "63131",
+                    "verified": false,
+                    "message": "ZIP is search context; restaurant branch location and delivery eligibility are not verified."
+                  },
+                  "data": {
+                    "status_code": 200,
+                    "Chain": "Ubereats",
+                    "Keyword": "burgers",
+                    "Zipcode": "63131",
+                    "Page": 1,
+                    "Has Next Page": true,
+                    "Restaurants": [
+                      {
+                        "name": "The Burger Den",
+                        "restaurant_url": "https://www.ubereats.com/store/example"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid provider, keyword, ZIP, or page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Restaurant provider unavailable or returned invalid data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Restaurant provider credential is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/restaurants/menu": {
+      "get": {
+        "operationId": "getRestaurantMenu",
+        "tags": [
+          "Restaurants"
+        ],
+        "summary": "Get a restaurant menu by provider URL",
+        "description": "Proxies X-Byte restaurant_menu server-side for a restaurant URL returned by restaurant search. Only HTTPS URLs for the selected Uber Eats or DoorDash domain are accepted. The provider-native response, including menu categories, item descriptions, images and observed prices, is preserved in data.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ubereats",
+                "doordash"
+              ]
+            }
+          },
+          {
+            "name": "restaurant_url",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri",
+              "maxLength": 2048
+            },
+            "example": "https://www.ubereats.com/store/example"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Provider-native restaurant menu",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestaurantMenuResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid provider or URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Restaurant provider unavailable or returned invalid data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Restaurant provider credential is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -7829,6 +8033,114 @@
                 }
               }
             }
+          }
+        }
+      },
+      "RestaurantLocation": {
+        "type": "object",
+        "required": [
+          "requested_zip",
+          "verified",
+          "message"
+        ],
+        "properties": {
+          "requested_zip": {
+            "type": "string",
+            "pattern": "^[0-9]{5}$"
+          },
+          "verified": {
+            "type": "boolean",
+            "const": false
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "RestaurantSearchResponse": {
+        "type": "object",
+        "required": [
+          "provider",
+          "keyword",
+          "zip",
+          "page",
+          "location",
+          "data"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "ubereats",
+              "doordash"
+            ]
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "zip": {
+            "type": "string",
+            "pattern": "^[0-9]{5}$"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "location": {
+            "$ref": "#/components/schemas/RestaurantLocation"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": true
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            ],
+            "description": "Provider-native JSON response preserved for restaurant cards, menu categories, item images and prices."
+          }
+        }
+      },
+      "RestaurantMenuResponse": {
+        "type": "object",
+        "required": [
+          "provider",
+          "restaurant_url",
+          "data"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "ubereats",
+              "doordash"
+            ]
+          },
+          "restaurant_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": true
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            ],
+            "description": "Provider-native JSON response preserved for restaurant cards, menu categories, item images and prices."
           }
         }
       }
