@@ -2449,7 +2449,7 @@
           "Restaurants"
         ],
         "summary": "Search restaurants by keyword and ZIP",
-        "description": "Proxies X-Byte restaurant_list server-side. The supplier response is preserved in data. Returned ZIP is search context only; branch location and delivery eligibility are not verified. Page through results using the supplier's pagination fields in data.",
+        "description": "Proxies X-Byte restaurant_list server-side. The supplier response is preserved in data; listing records are under data.response.results and pagination is reported by data.response['Has Next Page'] and data.response['Page Number']. The requested ZIP is search context only; branch location and delivery eligibility are not verified.",
         "parameters": [
           {
             "name": "provider",
@@ -2515,18 +2515,34 @@
                     "message": "ZIP is search context; restaurant branch location and delivery eligibility are not verified."
                   },
                   "data": {
-                    "status_code": 200,
-                    "Chain": "Ubereats",
-                    "Keyword": "burgers",
-                    "Zipcode": "63131",
-                    "Page": 1,
-                    "Has Next Page": true,
-                    "Restaurants": [
-                      {
-                        "name": "The Burger Den",
-                        "restaurant_url": "https://www.ubereats.com/store/example"
-                      }
-                    ]
+                    "request_log": {
+                      "request_id": "REQ_EXAMPLE",
+                      "request_time": "2026-11-24 16:17:41",
+                      "request_process_time": 0.03,
+                      "status": 200
+                    },
+                    "response": {
+                      "Chain": "Ubereats",
+                      "Zipcode": "63131",
+                      "location": "1103 Wheaton hill ct. St. Louis Mo 63131",
+                      "Keyword": "Burgers",
+                      "Page Number": "1",
+                      "Has Next Page": true,
+                      "results": [
+                        {
+                          "Restaurant Url": "https://www.ubereats.com/store/example",
+                          "Restaurant ID": "example-id",
+                          "Restaurant Name": "Sample Restaurant",
+                          "Restaurant Latitude": 38.6781,
+                          "Restaurant Longitude": -90.4663,
+                          "Rating": "4.4",
+                          "Review Count": "84",
+                          "Delivery ETA": "28 min",
+                          "Offers": ""
+                        }
+                      ]
+                    },
+                    "status_code": 200
                   }
                 }
               }
@@ -2572,7 +2588,7 @@
           "Restaurants"
         ],
         "summary": "Get a restaurant menu by provider URL",
-        "description": "Proxies X-Byte restaurant_menu server-side for a restaurant URL returned by restaurant search. Only HTTPS URLs for the selected Uber Eats or DoorDash domain are accepted. The provider-native response, including menu categories, item descriptions, images and observed prices, is preserved in data.",
+        "description": "Proxies X-Byte restaurant_menu server-side for a restaurant_url returned by search. Only HTTPS URLs for the selected Uber Eats or DoorDash domain are accepted. Uber Eats menu items are under data.response.results.category_list[].['Item List']; DoorDash menu items are under data.response.results.Menus[].category_list[].['Item List']. The provider-native response, including item descriptions, image URLs and observed price strings, is preserved. Diagnostic request URLs are removed from data so the API key cannot be returned.",
         "parameters": [
           {
             "name": "provider",
@@ -2605,6 +2621,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RestaurantMenuResponse"
+                },
+                "example": {
+                  "provider": "ubereats",
+                  "restaurant_url": "https://www.ubereats.com/store/example",
+                  "data": {
+                    "request_log": {
+                      "request_id": "REQ_EXAMPLE",
+                      "status": 200
+                    },
+                    "response": {
+                      "results": {
+                        "Chain": "Ubereats",
+                        "Restaurant Url": "https://www.ubereats.com/store/example",
+                        "Restaurant Name": "Sample Restaurant",
+                        "Restaurant Address": "1103 Wheaton Hill Ct, Saint Louis, MO 63131, USA",
+                        "Cuisine Type": "Burgers",
+                        "Menu Status": "Available",
+                        "category_list": [
+                          {
+                            "Category Id": "sample-category",
+                            "Category Name": "Burgers",
+                            "Item List": [
+                              {
+                                "Item Id": "sample-item",
+                                "Item Name": "Sample Burger",
+                                "Item Description": "Burger description",
+                                "Image Url": "https://images.example/burger.jpg",
+                                "Price": "$14.39"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "status_code": 200
+                  }
                 }
               }
             }
