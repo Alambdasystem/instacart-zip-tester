@@ -2,6 +2,7 @@
 import json
 import os
 import unittest
+import io
 from urllib.error import HTTPError
 from unittest.mock import patch
 
@@ -87,11 +88,13 @@ class RestaurantAPITests(unittest.TestCase):
 
     @patch.object(api, "urlopen")
     def test_reports_only_numeric_upstream_http_status(self, urlopen):
-        urlopen.side_effect = HTTPError("https://dl295.xbyteapi.com/restaurant_list", 401, "Unauthorized", {}, None)
+        body = b'{"error":"bad request; apikey=leaked"}'
+        urlopen.side_effect = HTTPError("https://dl295.xbyteapi.com/restaurant_list", 401, "Unauthorized", {}, io.BytesIO(body))
         with self.assertRaises(api.RestaurantAPIError) as raised:
             api.search("ubereats", "pizza", "63131", 1)
         self.assertEqual(raised.exception.upstream_status, 401)
         self.assertNotIn("test-secret", str(raised.exception))
+        self.assertNotIn("leaked", raised.exception.upstream_message)
 
 
 if __name__ == "__main__":
