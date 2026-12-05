@@ -1,0 +1,98 @@
+"""Server-side proxy for X-Byte restaurant listing and menu endpoints."""
+import json
+import os
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, urlopen
+
+
+UPSTREAM = "https://dl295.xbyteapi.com"
+PROVIDERS = {
+    "ubereats": ("Ubereats", {"ubereats.com"}),
+    "doordash": ("Doordash", {"doordash.com"}),
+}
+
+
+class RestaurantAPIError(Exception):
+    def __init__(self, http_status, code, message):
+        super().__init__(message)
+        self.http_status = http_status
+        self.code = code
+        self.message = message
+
+
+def _credentials():
+    return (os.getenv("XBYTE_RESTAURANT_API_KEY") or
+            os.getenv("XBYTE_API_KEY") or
+            os.getenv("XBYTE_GROCERY_API_KEY") or "").strip()
+
+
+def _provider(provider):
+    if not isinstance(provider, str) or provider.lower() not in PROVIDERS:
+        raise RestaurantAPIError(422, "invalid_provider", "provider must be ubereats or doordash.")
+    return provider.lower(), PROVIDERS[provider.lower()]
+
+
+def _fetch(path, params):
+    key = _credentials()
+    if not key:
+        raise RestaurantAPIError(503, "provider_not_configured", "Restaurant search is not configured.")
+    query = urlencode({"apikey": key, **params})
+    request = Request(f"{UPSTREAM}/{path}?{query}", headers={"Accept": "application/json", "User-Agent": "AlambdaRestaurantAPI/1.0"})
+    try:
+        with urlopen(request, timeout=20) as response:
+            raw = response.read(5_000_001)
+            if len(raw) > 5_000_000:
+                raise RestaurantAPIError(502, "provider_response_too_large", "The restaurant provider returned an oversized response.")
+    except RestaurantAPIError:
+        raise
+    except HTTPError as exc:
+        raise RestaurantAPIError(502, "provider_http_error", "The restaurant provider could not complete the request.") from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise RestaurantAPIError(502, "provider_unavailable", "The restaurant provider is temporarily unavailable.") from exc
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RestaurantAPIError(502, "provider_invalid_response", "The restaurant provider returned invalid JSON.") from exc
+    if not isinstance(data, (dict, list)):
+        raise RestaurantAPIError(502, "provider_invalid_response", "The restaurant provider returned an unexpected response.")
+    return data
+
+
+def search(provider, keyword, zip_code, page=1):
+    provider, (chain, _) = _provider(provider)
+    if not isinstance(keyword, str) or not keyword.strip() or len(keyword.strip()) > 100:
+        raise RestaurantAPIError(422, "invalid_request", "keyword must contain 1–100 characters.")
+    keyword = keyword.strip()
+    if not isinstance(zip_code, str) or len(zip_code) != 5 or not zip_code.isdigit():
+        raise RestaurantAPIError(422, "invalid_request", "zip must contain five digits.")
+    try:
+        page = int(page)
+    except (TypeError, ValueError) as exc:
+        raise RestaurantAPIError(422, "invalid_request", "page must be a positive integer.") from exc
+    if page < 1 or page > 100:
+        raise RestaurantAPIError(422, "invalid_request", "page must be between 1 and 100.")
+    data = _fetch("restaurant_list", {"Chain": chain, "Keyword": keyword, "Zipcode": zip_code, "Page": page})
+    return {
+        "provider": provider,
+        "keyword": keyword,
+        "zip": zip_code,
+        "page": page,
+        "location": {"requested_zip": zip_code, "verified": False,
+                     "message": "ZIP is search context; restaurant branch location and delivery eligibility are not verified."},
+        "data": data,
+    }
+
+
+def menu(provider, restaurant_url):
+    provider, (_, allowed_domains) = _provider(provider)
+    if not isinstance(restaurant_url, str) or not restaurant_url.strip() or len(restaurant_url) > 2048:
+        raise RestaurantAPIError(422, "invalid_request", "restaurant_url must be a valid provider URL.")
+    restaurant_url = restaurant_url.strip()
+    parsed = urlsplit(restaurant_url)
+    host = (parsed.hostname or "").lower()
+    if (parsed.scheme != "https" or parsed.username or parsed.password or parsed.port not in (None, 443)
+            or not any(host == domain or host.endswith("." + domain) for domain in allowed_domains)):
+        raise RestaurantAPIError(422, "invalid_restaurant_url", "restaurant_url must be an HTTPS URL for the selected provider.")
+    data = _fetch("restaurant_menu", {"Chain": PROVIDERS[provider][0], "Restaurant_Url": restaurant_url})
+    return {"provider": provider, "restaurant_url": restaurant_url, "data": data}
