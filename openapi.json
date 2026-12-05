@@ -2449,7 +2449,7 @@
           "Restaurants"
         ],
         "summary": "Search restaurants by keyword and ZIP",
-        "description": "Proxies X-Byte restaurant_list server-side. The supplier response is preserved in data; listing records are under data.response.results and pagination is reported by data.response['Has Next Page'] and data.response['Page Number']. The requested ZIP is search context only; branch location and delivery eligibility are not verified.",
+        "description": "Proxies X-Byte restaurant_list server-side. The supplier response is preserved in data; listing records are under data.response.results and pagination is reported by data.response['Has Next Page'] and data.response['Page Number']. The supplier keyword is normalized for case; burger and hamburger singular/plural inputs map to X-Byte's Burgers category. The response keyword preserves submitted text. The requested ZIP is search context only; branch location and delivery eligibility are not verified.",
         "parameters": [
           {
             "name": "provider",
