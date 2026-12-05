@@ -15,11 +15,12 @@ PROVIDERS = {
 
 
 class RestaurantAPIError(Exception):
-    def __init__(self, http_status, code, message):
+    def __init__(self, http_status, code, message, upstream_status=None):
         super().__init__(message)
         self.http_status = http_status
         self.code = code
         self.message = message
+        self.upstream_status = upstream_status
 
 
 def _credentials():
@@ -60,7 +61,7 @@ def _fetch(path, params):
     except RestaurantAPIError:
         raise
     except HTTPError as exc:
-        raise RestaurantAPIError(502, "provider_http_error", "The restaurant provider could not complete the request.") from exc
+        raise RestaurantAPIError(502, "provider_http_error", "The restaurant provider could not complete the request.", upstream_status=exc.code) from exc
     except (URLError, TimeoutError, OSError) as exc:
         raise RestaurantAPIError(502, "provider_unavailable", "The restaurant provider is temporarily unavailable.") from exc
     try:

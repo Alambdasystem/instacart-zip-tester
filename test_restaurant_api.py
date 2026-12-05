@@ -2,6 +2,7 @@
 import json
 import os
 import unittest
+from urllib.error import HTTPError
 from unittest.mock import patch
 
 import restaurant_api as api
@@ -83,6 +84,14 @@ class RestaurantAPITests(unittest.TestCase):
             api.search("doordash", "pizza", "63103", 1)
         self.assertEqual(raised.exception.http_status, 502)
         self.assertEqual(raised.exception.code, "provider_request_rejected")
+
+    @patch.object(api, "urlopen")
+    def test_reports_only_numeric_upstream_http_status(self, urlopen):
+        urlopen.side_effect = HTTPError("https://dl295.xbyteapi.com/restaurant_list", 401, "Unauthorized", {}, None)
+        with self.assertRaises(api.RestaurantAPIError) as raised:
+            api.search("ubereats", "pizza", "63131", 1)
+        self.assertEqual(raised.exception.upstream_status, 401)
+        self.assertNotIn("test-secret", str(raised.exception))
 
 
 if __name__ == "__main__":
