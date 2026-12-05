@@ -29,12 +29,14 @@ class RestaurantAPITests(unittest.TestCase):
 
     @patch.object(api, "urlopen")
     def test_search_wraps_upstream_and_marks_zip_unverified(self, urlopen):
-        payload = {"status_code": 200, "Restaurants": [{"name": "Sample", "restaurant_url": "https://www.ubereats.com/store/sample"}]}
+        payload = {"status_code": 200, "response": {"results": [{"Restaurant Name": "Sample", "Restaurant Url": "https://www.ubereats.com/store/sample"}]}, "request_log": {"requests_url": "https://dl295.xbyteapi.com/restaurant_list?apikey=test-secret", "request_id": "REQ_TEST"}}
         urlopen.return_value = Response(payload)
         result = api.search("ubereats", "burgers", "63131", "1")
         urlopen.assert_called_once()
         self.assertEqual(result["provider"], "ubereats")
-        self.assertEqual(result["data"], payload)
+        self.assertEqual(result["data"]["response"]["results"][0]["Restaurant Name"], "Sample")
+        self.assertNotIn("requests_url", result["data"]["request_log"])
+        self.assertNotIn("test-secret", json.dumps(result))
         self.assertFalse(result["location"]["verified"])
         request_url = urlopen.call_args.args[0].full_url
         self.assertIn("Chain=Ubereats", request_url)
