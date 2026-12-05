@@ -3,6 +3,7 @@ import json
 import os
 import unittest
 import io
+from urllib.parse import parse_qs, urlsplit
 from urllib.error import HTTPError
 from unittest.mock import patch
 
@@ -43,6 +44,22 @@ class RestaurantAPITests(unittest.TestCase):
         request_url = urlopen.call_args.args[0].full_url
         self.assertIn("Chain=Ubereats", request_url)
         self.assertIn("Zipcode=63131", request_url)
+        self.assertEqual(parse_qs(urlsplit(request_url).query)["Keyword"], ["Burgers"])
+
+    @patch.object(api, "urlopen")
+    def test_search_normalizes_voice_query_burger_to_provider_category(self, urlopen):
+        urlopen.return_value = Response({"status_code": 200, "response": {"results": []}})
+        result = api.search("doordash", "burger", "63131")
+        request_url = urlopen.call_args.args[0].full_url
+        self.assertEqual(result["keyword"], "burger")
+        self.assertEqual(parse_qs(urlsplit(request_url).query)["Keyword"], ["Burgers"])
+
+    @patch.object(api, "urlopen")
+    def test_search_capitalizes_provider_category_keyword(self, urlopen):
+        urlopen.return_value = Response({"status_code": 200, "response": {"results": []}})
+        api.search("ubereats", "pizza", "63131")
+        request_url = urlopen.call_args.args[0].full_url
+        self.assertEqual(parse_qs(urlsplit(request_url).query)["Keyword"], ["Pizza"])
 
     @patch.object(api, "urlopen")
     def test_menu_preserves_vendor_menu_and_sends_url_server_side(self, urlopen):
