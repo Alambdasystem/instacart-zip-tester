@@ -89,9 +89,13 @@ def menu(provider, restaurant_url):
     if not isinstance(restaurant_url, str) or not restaurant_url.strip() or len(restaurant_url) > 2048:
         raise RestaurantAPIError(422, "invalid_request", "restaurant_url must be a valid provider URL.")
     restaurant_url = restaurant_url.strip()
-    parsed = urlsplit(restaurant_url)
+    try:
+        parsed = urlsplit(restaurant_url)
+        port = parsed.port
+    except ValueError as exc:
+        raise RestaurantAPIError(422, "invalid_restaurant_url", "restaurant_url must be a valid HTTPS URL for the selected provider.") from exc
     host = (parsed.hostname or "").lower()
-    if (parsed.scheme != "https" or parsed.username or parsed.password or parsed.port not in (None, 443)
+    if (parsed.scheme != "https" or parsed.username or parsed.password or port not in (None, 443)
             or not any(host == domain or host.endswith("." + domain) for domain in allowed_domains)):
         raise RestaurantAPIError(422, "invalid_restaurant_url", "restaurant_url must be an HTTPS URL for the selected provider.")
     data = _fetch("restaurant_menu", {"Chain": PROVIDERS[provider][0], "Restaurant_Url": restaurant_url})
