@@ -105,13 +105,13 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 result=restaurant_search(params.get('provider',[''])[0],params.get('keyword',[''])[0],params.get('zip',[''])[0],params.get('page',['1'])[0])
                 return self.send(200,result)
-            except RestaurantAPIError as e:return self.send(e.http_status,{'error':e.code,'message':e.message,**({'upstream_status':e.upstream_status} if e.upstream_status else {})})
+            except RestaurantAPIError as e:return self.send(e.http_status,{'error':e.code,'message':e.message,**({'upstream_status':e.upstream_status} if e.upstream_status else {}),**({'upstream_message':e.upstream_message} if e.upstream_message else {})})
         if route.path == '/api/v1/restaurants/menu':
             params=parse_qs(route.query)
             try:
                 result=restaurant_menu(params.get('provider',[''])[0],params.get('restaurant_url',[''])[0])
                 return self.send(200,result)
-            except RestaurantAPIError as e:return self.send(e.http_status,{'error':e.code,'message':e.message,**({'upstream_status':e.upstream_status} if e.upstream_status else {})})
+            except RestaurantAPIError as e:return self.send(e.http_status,{'error':e.code,'message':e.message,**({'upstream_status':e.upstream_status} if e.upstream_status else {}),**({'upstream_message':e.upstream_message} if e.upstream_message else {})})
         if route.path == '/api/v1/stores':
             z = parse_qs(route.query).get('zip', [''])[0]
             if not re.fullmatch(r'[0-9]{5}', z):
