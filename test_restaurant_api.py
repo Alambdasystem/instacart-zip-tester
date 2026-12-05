@@ -76,6 +76,14 @@ class RestaurantAPITests(unittest.TestCase):
         self.assertEqual(raised.exception.http_status, 503)
         urlopen.assert_not_called()
 
+    @patch.object(api, "urlopen")
+    def test_rejects_non_success_supplier_payload_status(self, urlopen):
+        urlopen.return_value = Response({"status_code": 401, "message": "unauthorized"})
+        with self.assertRaises(api.RestaurantAPIError) as raised:
+            api.search("doordash", "pizza", "63103", 1)
+        self.assertEqual(raised.exception.http_status, 502)
+        self.assertEqual(raised.exception.code, "provider_request_rejected")
+
 
 if __name__ == "__main__":
     unittest.main()
