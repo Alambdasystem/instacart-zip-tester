@@ -2449,7 +2449,7 @@
           "Restaurants"
         ],
         "summary": "Search restaurants by keyword and ZIP",
-        "description": "Proxies X-Byte restaurant_list server-side. The supplier response is preserved in data; listing records are under data.response.results and pagination is reported by data.response['Has Next Page'] and data.response['Page Number']. The supplier keyword is normalized for case; burger and hamburger singular/plural inputs map to X-Byte's Burgers category. The response keyword preserves submitted text. The requested ZIP is search context only; branch location and delivery eligibility are not verified.",
+        "description": "Proxies X-Byte restaurant_list server-side. The supplier response is preserved in data; listing records are under data.response.results and pagination is reported by data.response['Has Next Page'] and data.response['Page Number']. The original keyword is preserved. Verified burger/hamburger singular and plural aliases map to X-Byte's Burgers category; a simple maximum-price phrase is removed from the supplier keyword and returned as menu_price_filter for client-side review. This metadata does not filter results or guarantee menu prices. Other search terms use X-Byte's category vocabulary and may return 422 unsupported_keyword when X-Byte rejects a keyword. The requested ZIP is search context only; branch location and delivery eligibility are not verified.",
         "parameters": [
           {
             "name": "provider",
@@ -2549,7 +2549,7 @@
             }
           },
           "422": {
-            "description": "Invalid provider, keyword, ZIP, or page",
+            "description": "Invalid provider, keyword, ZIP, or page; unsupported_keyword means X-Byte rejected the requested category keyword. upstream_status, sanitized upstream_message, and upstream_request_id are included when available.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2559,7 +2559,7 @@
             }
           },
           "502": {
-            "description": "Restaurant provider unavailable or returned invalid data",
+            "description": "Restaurant provider unavailable or returned invalid data. Sanitized upstream diagnostics are included when available.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3296,6 +3296,10 @@
           "upstream_message": {
             "type": "string",
             "description": "Sanitized supplier error detail, when available."
+          },
+          "upstream_request_id": {
+            "type": "string",
+            "description": "Sanitized supplier request reference for diagnostics, when available."
           }
         },
         "anyOf": [
@@ -8164,6 +8168,28 @@
               }
             ],
             "description": "Provider-native JSON response preserved for restaurant cards, menu categories, item images and prices."
+          },
+          "provider_keyword": {
+            "type": "string",
+            "description": "Normalized category keyword sent to X-Byte."
+          },
+          "menu_price_filter": {
+            "type": "object",
+            "description": "Optional client-side review constraint extracted from a simple maximum-price phrase. It does not filter the provider results or represent a verified checkout price.",
+            "required": [
+              "maximum_menu_item_price",
+              "currency"
+            ],
+            "properties": {
+              "maximum_menu_item_price": {
+                "type": "number",
+                "minimum": 0
+              },
+              "currency": {
+                "type": "string",
+                "const": "USD"
+              }
+            }
           }
         }
       },
