@@ -1,0 +1,74 @@
+"""Focused contract tests for server-side restaurant API proxying."""
+import json
+import os
+import unittest
+from unittest.mock import patch
+
+import restaurant_api as api
+
+
+class Response:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, _limit):
+        return json.dumps(self.body).encode()
+
+
+class RestaurantAPITests(unittest.TestCase):
+    def setUp(self):
+        self.env = patch.dict(os.environ, {"XBYTE_RESTAURANT_API_KEY": "test-secret"}, clear=False)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    @patch.object(api, "urlopen")
+    def test_search_wraps_upstream_and_marks_zip_unverified(self, urlopen):
+        payload = {"status_code": 200, "Restaurants": [{"name": "Sample", "restaurant_url": "https://www.ubereats.com/store/sample"}]}
+        urlopen.return_value = Response(payload)
+        result = api.search("ubereats", "burgers", "63131", "1")
+        urlopen.assert_called_once()
+        self.assertEqual(result["provider"], "ubereats")
+        self.assertEqual(result["data"], payload)
+        self.assertFalse(result["location"]["verified"])
+        request_url = urlopen.call_args.args[0].full_url
+        self.assertIn("Chain=Ubereats", request_url)
+        self.assertIn("Zipcode=63131", request_url)
+
+    @patch.object(api, "urlopen")
+    def test_menu_preserves_vendor_menu_and_sends_url_server_side(self, urlopen):
+        payload = {"Menu Status": "Available", "categories": [{"name": "Burgers", "items": [{"name": "Burger", "price": 14.39, "image_url": "https://img.example/item.jpg"}]}]}
+        urlopen.return_value = Response(payload)
+        url = "https://www.ubereats.com/store/sample/abc"
+        result = api.menu("ubereats", url)
+        self.assertEqual(result["data"], payload)
+        self.assertEqual(result["restaurant_url"], url)
+        self.assertIn("Restaurant_Url=", urlopen.call_args.args[0].full_url)
+
+    def test_rejects_provider_mismatched_menu_url(self):
+        with self.assertRaises(api.RestaurantAPIError) as raised:
+            api.menu("ubereats", "https://www.doordash.com/store/sample")
+        self.assertEqual(raised.exception.code, "invalid_restaurant_url")
+
+    def test_rejects_invalid_search_inputs(self):
+        with self.assertRaises(api.RestaurantAPIError):
+            api.search("ubereats", "burgers", "6313", 1)
+        with self.assertRaises(api.RestaurantAPIError):
+            api.search("instacart", "burgers", "63131", 1)
+
+    @patch.object(api, "urlopen")
+    def test_missing_key_is_a_safe_configuration_error(self, urlopen):
+        with patch.dict(os.environ, {"XBYTE_RESTAURANT_API_KEY": "", "XBYTE_API_KEY": "", "XBYTE_GROCERY_API_KEY": ""}):
+            with self.assertRaises(api.RestaurantAPIError) as raised:
+                api.search("ubereats", "burgers", "63131", 1)
+        self.assertEqual(raised.exception.http_status, 503)
+        urlopen.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
