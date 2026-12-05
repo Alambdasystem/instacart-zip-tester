@@ -55,6 +55,16 @@ class RestaurantAPITests(unittest.TestCase):
         self.assertEqual(parse_qs(urlsplit(request_url).query)["Keyword"], ["Burgers"])
 
     @patch.object(api, "urlopen")
+    def test_search_separates_price_limit_from_burger_keyword(self, urlopen):
+        urlopen.return_value = Response({"status_code": 200, "response": {"results": []}})
+        result = api.search("ubereats", "best place to have burger under $20", "63131")
+        request_url = urlopen.call_args.args[0].full_url
+        self.assertEqual(parse_qs(urlsplit(request_url).query)["Keyword"], ["Burgers"])
+        self.assertEqual(result["keyword"], "best place to have burger under $20")
+        self.assertEqual(result["provider_keyword"], "Burgers")
+        self.assertEqual(result["menu_price_filter"], {"maximum_menu_item_price": 20.0, "currency": "USD"})
+
+    @patch.object(api, "urlopen")
     def test_search_capitalizes_provider_category_keyword(self, urlopen):
         urlopen.return_value = Response({"status_code": 200, "response": {"results": []}})
         api.search("ubereats", "pizza", "63131")
@@ -112,6 +122,29 @@ class RestaurantAPITests(unittest.TestCase):
         self.assertEqual(raised.exception.upstream_status, 401)
         self.assertNotIn("test-secret", str(raised.exception))
         self.assertNotIn("leaked", raised.exception.upstream_message)
+
+    @patch.object(api, "emit")
+    @patch.object(api, "urlopen")
+    def test_keyword_not_found_is_a_clear_422_with_vendor_reference(self, urlopen, emit):
+        payload = {
+            "request_log": {"request_id": "REQ_TEST_123", "requests_url": "https://dl295.xbyteapi.com/?apikey=test-secret"},
+            "response": [{"error": "Keyword 'Hot dogs' not found"}],
+        }
+        body = json.dumps(payload).encode()
+        urlopen.side_effect = HTTPError("https://dl295.xbyteapi.com/restaurant_list", 400, "Bad Request", {}, io.BytesIO(body))
+        with self.assertRaises(api.RestaurantAPIError) as raised:
+            api.search("ubereats", "hot dogs", "63131", 1)
+        error = raised.exception
+        self.assertEqual(error.http_status, 422)
+        self.assertEqual(error.code, "unsupported_keyword")
+        self.assertEqual(error.upstream_status, 400)
+        self.assertEqual(error.upstream_message, "Keyword 'Hot dogs' not found")
+        self.assertEqual(error.upstream_request_id, "REQ_TEST_123")
+        self.assertNotIn("test-secret", error.upstream_message)
+        emit.assert_called_once_with(
+            "restaurant_provider_error", provider="ubereats", status="unsupported_keyword",
+            upstream_status=400, upstream_request_id="REQ_TEST_123",
+        )
 
 
 if __name__ == "__main__":
