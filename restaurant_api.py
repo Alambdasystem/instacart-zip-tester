@@ -119,7 +119,11 @@ def search(provider, keyword, zip_code, page=1):
         raise RestaurantAPIError(422, "invalid_request", "page must be a positive integer.") from exc
     if page < 1 or page > 100:
         raise RestaurantAPIError(422, "invalid_request", "page must be between 1 and 100.")
-    data = _fetch("restaurant_list", {"Chain": chain, "Keyword": keyword, "Zipcode": zip_code, "Page": page})
+    upstream_keyword = keyword[:1].upper() + keyword[1:]
+    if upstream_keyword.casefold() in {"burger", "hamburger", "burgers", "hamburgers"}:
+        # X-Byte exposes this category under the plural taxonomy label.
+        upstream_keyword = "Burgers"
+    data = _fetch("restaurant_list", {"Chain": chain, "Keyword": upstream_keyword, "Zipcode": zip_code, "Page": page})
     return {
         "provider": provider,
         "keyword": keyword,
