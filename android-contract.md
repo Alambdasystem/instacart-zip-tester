@@ -61,6 +61,6 @@ Configure the credential on the server as `XBYTE_API_KEY` or `XBYTE_GROCERY_API_
 
 ## Error and deployment handling
 
-A provider error is not an empty result and must not trigger a fallback. Keep the HTTP status, error code/message, request ID, ZIP, selected store ID, app build, and timestamp for diagnosis. Never log API keys, authorization headers, or full street addresses.
+A provider error is not an empty result and must not trigger a fallback. Restaurant provider HTTP failures include `upstream_status` when the supplier returns an HTTP error; use it to distinguish authentication/permission failures from request errors. Keep the HTTP status, error code/message, request ID, ZIP, selected store ID, app build, and timestamp for diagnosis. Never log API keys, authorization headers, or full street addresses.
 
 The API contract can be verified locally with `python -m unittest -v test_xbyte_grocery.py test_store_selection.py test_northfork_checkout.py`. Fixture tests do not prove deployed credentials or live supplier availability; verify the deployed `/openapi.json`, `/api/v1/stores`, selected-store `/api/v1/search`, Northfork resolve, and handoff separately.
