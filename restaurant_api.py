@@ -1,6 +1,7 @@
 """Server-side proxy for X-Byte restaurant listing and menu endpoints."""
 import json
 import os
+import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -25,6 +26,18 @@ def _credentials():
     return (os.getenv("XBYTE_RESTAURANT_API_KEY") or
             os.getenv("XBYTE_API_KEY") or
             os.getenv("XBYTE_GROCERY_API_KEY") or "").strip()
+
+
+def _sanitize_upstream(value):
+    """Never return the upstream diagnostic URL, which includes the API key."""
+    if isinstance(value, dict):
+        return {key: _sanitize_upstream(item) for key, item in value.items()
+                if str(key).lower().replace("_", "") not in {"requesturl", "requestsurl"}}
+    if isinstance(value, list):
+        return [_sanitize_upstream(item) for item in value]
+    if isinstance(value, str):
+        return re.sub(r"(?i)([?&]apikey=)[^&\\s]+", r"\\1<redacted>", value)
+    return value
 
 
 def _provider(provider):
@@ -56,7 +69,7 @@ def _fetch(path, params):
         raise RestaurantAPIError(502, "provider_invalid_response", "The restaurant provider returned invalid JSON.") from exc
     if not isinstance(data, (dict, list)):
         raise RestaurantAPIError(502, "provider_invalid_response", "The restaurant provider returned an unexpected response.")
-    return data
+    return _sanitize_upstream(data)
 
 
 def search(provider, keyword, zip_code, page=1):
