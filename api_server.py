@@ -25,6 +25,7 @@ from provider_tests import ProviderTests, TestRequestError
 from northfork_checkout import CheckoutError, CheckoutSessions
 from provider_registry import CATALOG_PROVIDERS, COMPARISON_PROVIDERS, RETIRED_PROVIDERS, source_provider
 from store_selection import StoreSelection, selection_retailer
+from restaurant_api import RestaurantAPIError, menu as restaurant_menu, search as restaurant_search
 
 ROOT = Path(__file__).parent
 LOCK = PriorityLock()
@@ -99,6 +100,18 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError):emit('client_disconnected',status='response_abandoned')
     def do_GET(self):
         route=urlsplit(self.path)
+        if route.path == '/api/v1/restaurants/search':
+            params=parse_qs(route.query)
+            try:
+                result=restaurant_search(params.get('provider',[''])[0],params.get('keyword',[''])[0],params.get('zip',[''])[0],params.get('page',['1'])[0])
+                return self.send(200,result)
+            except RestaurantAPIError as e:return self.send(e.http_status,{'error':e.code,'message':e.message})
+        if route.path == '/api/v1/restaurants/menu':
+            params=parse_qs(route.query)
+            try:
+                result=restaurant_menu(params.get('provider',[''])[0],params.get('restaurant_url',[''])[0])
+                return self.send(200,result)
+            except RestaurantAPIError as e:return self.send(e.http_status,{'error':e.code,'message':e.message})
         if route.path == '/api/v1/stores':
             z = parse_qs(route.query).get('zip', [''])[0]
             if not re.fullmatch(r'[0-9]{5}', z):
