@@ -3292,6 +3292,10 @@
           "upstream_status": {
             "type": "integer",
             "description": "HTTP status returned by the supplier, when available."
+          },
+          "upstream_message": {
+            "type": "string",
+            "description": "Sanitized supplier error detail, when available."
           }
         },
         "anyOf": [
