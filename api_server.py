@@ -28,6 +28,9 @@ from store_selection import StoreSelection, selection_retailer
 from restaurant_api import RestaurantAPIError, menu as restaurant_menu, search as restaurant_search
 
 ROOT = Path(__file__).parent
+MAX_SEARCH_QUERIES = 60
+MAX_QUERY_LENGTH = 120
+MAX_REQUEST_BODY_BYTES = 65536
 LOCK = PriorityLock()
 RESULTS = ResultStore()
 RATE = {}
@@ -57,7 +60,7 @@ def validate(data):
     if not data.get('selected_store_id'):
         raise ValueError('selected_store_id from /api/v1/stores is required for product search.')
     qs = data.get('queries', [data['query']] if 'query' in data else [])
-    if not isinstance(qs, list) or not 1 <= len(qs) <= 3 or any(not isinstance(q, str) or not q.strip() or len(q) > 120 for q in qs): raise ValueError('Send query or queries with 1–3 nonempty strings, up to 120 characters each.')
+    if not isinstance(qs, list) or not 1 <= len(qs) <= MAX_SEARCH_QUERIES or any(not isinstance(q, str) or not q.strip() or len(q) > MAX_QUERY_LENGTH for q in qs): raise ValueError(f'Send query or queries with 1–{MAX_SEARCH_QUERIES} nonempty strings, up to {MAX_QUERY_LENGTH} characters each.')
     retailer = data.get('retailer', '')
     if data.get('selected_store_id'):
         selected_retailer = selection_retailer(data['selected_store_id'])
@@ -179,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             size=int(self.headers.get('Content-Length','0'))
-            if not 0<size<=10000: raise ValueError('Request body must be 1–10000 bytes.')
+            if not 0<size<=MAX_REQUEST_BODY_BYTES: raise ValueError(f'Request body must be 1–{MAX_REQUEST_BODY_BYTES} bytes.')
             data=json.loads(self.rfile.read(size))
             if not isinstance(data,dict): raise ValueError('Expected a JSON object.')
             if self.path in ('/api/v1/provider-tests/search','/api/v1/provider-tests/compare'):
@@ -351,7 +354,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(502,{'status':'connector_error','message':'The selected grocery provider failed. No product results were substituted.','items':[]})
         except cancellation.CancelledError:return self.send(409,{'status':'cancelled','message':'Search cancelled.'})
         except deadline.DeadlineExceeded:return self.send(502,{'status':'provider_timeout','error':'provider_timeout','message':'Request reached its time limit.'})
-        except (ValueError,TypeError): return self.send(422,{'error':'invalid_request','message':'Use a five-digit zip and 1–3 food queries. See /openapi.json.'})
+        except (ValueError,TypeError): return self.send(422,{'error':'invalid_request','message':f'Use a five-digit zip and 1–{MAX_SEARCH_QUERIES} food queries. See /openapi.json.'})
 
 if __name__=='__main__':
     if os.getenv('INGEST_ENABLED','false').lower()=='true':

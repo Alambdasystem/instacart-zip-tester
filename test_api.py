@@ -49,6 +49,22 @@ class MiddlewareTests(unittest.TestCase):
                 request_id=r.headers['X-Request-ID'];self.assertEqual(r.status,200)
         self.assertEqual(rows[0][0],request_id)
         self.assertEqual(rows[0][1]['http_status'],200)
+    def test_selected_store_search_accepts_sixty_queries_and_forwards_all(self):
+        queries=[f'item {i}' for i in range(60)]
+        with patch.object(api.SEARCH,'resolve',return_value=([],0,0,queries)) as resolve:
+            status,data=self.post('/api/v1/search',{'zip':'63131','selected_store_id':'northfork:walmart:1177',
+                                                     'queries':queries,'mode':'cache_only'})
+        self.assertEqual(status,200)
+        self.assertEqual(resolve.call_args.args[1],queries)
+        self.assertEqual(data['missing_queries'],queries)
+    def test_selected_store_search_rejects_more_than_sixty_queries(self):
+        queries=[f'item {i}' for i in range(61)]
+        with patch.object(api.SEARCH,'resolve') as resolve:
+            status,data=self.post('/api/v1/search',{'zip':'63131','selected_store_id':'northfork:walmart:1177',
+                                                     'queries':queries})
+        self.assertEqual(status,422)
+        self.assertIn('1–60 food queries',data['message'])
+        resolve.assert_not_called()
     def test_busy_wait_is_bounded_and_does_not_fetch(self):
         with patch.dict(os.environ,{'CONNECTOR_ENABLED':'true'}),patch.object(api.LOCK,'acquire',return_value=False) as lock,patch.object(api,'search_browser') as fetch:
             status,data=self.post('/api/v1/search',{'zip':'63129','query':'milk'})

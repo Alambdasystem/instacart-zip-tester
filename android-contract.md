@@ -1,4 +1,4 @@
-# NeadZ Grocery and Restaurant API Contract — v0.19.0
+# NeadZ Grocery and Restaurant API Contract — v0.19.1
 
 This contract describes the active selected-store grocery flow. The only providers used for store discovery and product search are X-Byte and Northfork. Checkout always goes through Northfork. There is no FoodSpark-hosted URL, Instacart browser fallback, or provider retry on failure.
 
@@ -12,9 +12,9 @@ This contract describes the active selected-store grocery flow. The only provide
 | Resolve checkout items | `POST /api/v1/checkout/resolve` | Maps selected products to Northfork product IDs for the chosen Northfork store. |
 | Open the retailer cart | `POST /api/v1/checkout/handoff` | Sends chosen Northfork IDs and quantities to Northfork and returns its handoff URL. The API does not place an order. |
 
-`POST /api/v1/search` accepts one to three queries, a five-digit ZIP, and a `selected_store_id` returned for that ZIP. Do not require a street address. The retailer and supplier come from the selected store; do not let the app silently substitute a different provider or retailer. If supplier search fails, display the returned error and request ID; do not show cached discovery data as a selected-store result.
+`POST /api/v1/search` accepts one to sixty queries, a five-digit ZIP, and a `selected_store_id` returned for that ZIP. Do not require a street address. The retailer and supplier come from the selected store; do not let the app silently substitute a different provider or retailer. If supplier search fails, display the returned error and request ID; do not show cached discovery data as a selected-store result.
 
-Search terms are complete strings and may contain spaces (for example, `string cheese` or `chicken wings`); preserve each term as one query. Walmart and Target searches send each term to Northfork as an ingredient name. Alambda requests `substitute_count: 20`, Northfork's documented maximum (0–20), and returns all valid candidate products present in Northfork's response. Checkout resolution retains the existing `substitute_count: 2` default. Northfork may return fewer than requested; this route has no product-results continuation token, so do not imply more pages are available when none are returned.
+Search terms are complete strings and may contain spaces (for example, `string cheese` or `chicken wings`); preserve each term as one query. A single request can contain up to 60 item queries, matching the checkout line limit. Walmart and Target searches send each term to Northfork as an ingredient name. Alambda requests `substitute_count: 20`, Northfork's documented maximum (0–20), and returns all valid candidate products present in Northfork's response. Checkout resolution retains the existing `substitute_count: 2` default. Northfork may return fewer than requested; this route has no product-results continuation token, so do not imply more pages are available when none are returned.
 
 ## Restaurant discovery and menu flow (Uber Eats / DoorDash)
 
