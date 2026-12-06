@@ -14,6 +14,8 @@ This contract describes the active selected-store grocery flow. The only provide
 
 `POST /api/v1/search` accepts one to three queries, a five-digit ZIP, and a `selected_store_id` returned for that ZIP. Do not require a street address. The retailer and supplier come from the selected store; do not let the app silently substitute a different provider or retailer. If supplier search fails, display the returned error and request ID; do not show cached discovery data as a selected-store result.
 
+Search terms are complete strings and may contain spaces (for example, `string cheese` or `chicken wings`); preserve each term as one query. Walmart and Target searches send each term to Northfork as an ingredient name. Alambda requests `substitute_count: 20`, Northfork's documented maximum (0–20), and returns all valid candidate products present in Northfork's response. Checkout resolution retains the existing `substitute_count: 2` default. Northfork may return fewer than requested; this route has no product-results continuation token, so do not imply more pages are available when none are returned.
+
 ## Restaurant discovery and menu flow (Uber Eats / DoorDash)
 
 Use the same Alambda base URL as the grocery API: `https://alambda-grocery-api.onrender.com`. The app calls Alambda; Alambda calls X-Byte's restaurant endpoints server-side. Do not call X-Byte directly from the app or embed its API key.

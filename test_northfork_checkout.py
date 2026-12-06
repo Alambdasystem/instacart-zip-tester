@@ -65,6 +65,25 @@ class NorthforkCheckoutTests(unittest.TestCase):
         self.assertEqual(parse_qs(urlsplit(opener.request.full_url).query),
                          {'providers': ['all'], 'offset': ['0'], 'limit': ['10'], 'zip': ['63129']})
 
+    def test_resolve_requests_northforks_documented_maximum_candidate_count(self):
+        client = NorthforkClient(api_key='test-token')
+        store = {'provider': 'walmart', 'identifier': '1177', 'name': 'Walmart Express'}
+        ingredients = [{'name': 'string cheese'}, {'name': 'chicken wings'}]
+        with patch.object(client, '_request', return_value={'data': {}}) as request:
+            client.resolve(store, ingredients, substitute_count=20)
+        request.assert_called_once_with('/api/smart-cart/ingredients/resolve', body={
+            'store': store,
+            'ingredients': ingredients,
+            'options': {'in_stock': True, 'substitute_count': 20},
+        })
+
+    def test_checkout_resolve_keeps_conservative_candidate_count_by_default(self):
+        client = NorthforkClient(api_key='test-token')
+        store = {'provider': 'instacart', 'identifier': '1727', 'name': 'Schnucks'}
+        with patch.object(client, '_request', return_value={'data': {}}) as request:
+            client.resolve(store, [{'name': 'Prairie Farms Whole Milk 128 oz'}])
+        self.assertEqual(request.call_args.kwargs['body']['options']['substitute_count'], 2)
+
     def test_complete_resolve_to_selected_retailer_handoff(self):
         stores = self.checkout.discover_stores('63129')
         self.assertEqual(stores['source_provider'], 'northfork')

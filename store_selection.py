@@ -147,7 +147,8 @@ class StoreSelection:
 
     def _northfork_products(self, zip_code, queries, store, location):
         try:
-            response = self.client_factory().resolve(store, [{'name': q} for q in queries])
+            response = self.client_factory().resolve(
+                store, [{'name': q} for q in queries], substitute_count=20)
         except CheckoutError as error:
             raise ConnectorError(error.code, error.message) from None
         data = response.get('data') if isinstance(response, dict) else None

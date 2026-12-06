@@ -21,6 +21,11 @@ import deadline
 BASE = 'https://api.northfork.se'
 MAX_RESPONSE_BYTES = 1_000_000
 REQUEST_TIMEOUT_SECONDS = 30
+# Northfork documents substitute_count in the inclusive range 0–20. Search
+# requests ask for the maximum; checkout resolution keeps its conservative
+# default unless a caller explicitly asks for more candidates.
+MAX_SUBSTITUTE_COUNT = 20
+DEFAULT_SUBSTITUTE_COUNT = 2
 DIRECT_NORTHFORK_ONLY_RETAILERS = frozenset({'walmart', 'kroger', 'target'})
 
 
@@ -118,11 +123,13 @@ class NorthforkClient:
                 return {'data': rows}
         return {'data': rows, 'pagination_truncated': True}
 
-    def resolve(self, store, ingredients):
+    def resolve(self, store, ingredients, substitute_count=DEFAULT_SUBSTITUTE_COUNT):
+        if type(substitute_count) is not int or not 0 <= substitute_count <= MAX_SUBSTITUTE_COUNT:
+            raise CheckoutError('invalid_request', 'substitute_count must be between 0 and 20.', 422)
         return self._request('/api/smart-cart/ingredients/resolve', body={
             'store': {key: store[key] for key in ('provider', 'identifier', 'name')},
             'ingredients': ingredients,
-            'options': {'in_stock': True, 'substitute_count': 2},
+            'options': {'in_stock': True, 'substitute_count': substitute_count},
         })
 
     def push(self, store, zip_code, product_quantities):

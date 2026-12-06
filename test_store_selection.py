@@ -118,6 +118,34 @@ class StoreSelectionTests(unittest.TestCase):
                 xbyte.assert_not_called()
                 browser.assert_not_called()
 
+    def test_northfork_search_preserves_multiword_queries_and_all_candidates(self):
+        set_location(normalize_location({'zip': '63129', 'selected_store_id': 'northfork:walmart:2213'}))
+        self.client.resolve.return_value = {'data': {
+            'store': {'provider': 'walmart', 'identifier': '2213'},
+            'ingredients': [
+                {'name': 'string cheese', 'products': [
+                    {'item_id': 'cheese-1', 'name': 'Brand A String Cheese', 'brand': 'Brand A',
+                     'price': 399, 'currency_code': 'USD', 'in_stock': True, 'unit_of_order': 'pce'},
+                    {'item_id': 'cheese-2', 'name': 'Brand B String Cheese', 'brand': 'Brand B',
+                     'price': 499, 'currency_code': 'USD', 'in_stock': True, 'unit_of_order': 'pce'},
+                ]},
+                {'name': 'chicken wings', 'products': [
+                    {'item_id': 'wings-1', 'name': 'Brand A Chicken Wings', 'brand': 'Brand A',
+                     'price': 899, 'currency_code': 'USD', 'in_stock': True, 'unit_of_order': 'pce'},
+                    {'item_id': 'wings-2', 'name': 'Brand B Chicken Wings', 'brand': 'Brand B',
+                     'price': 1099, 'currency_code': 'USD', 'in_stock': True, 'unit_of_order': 'pce'},
+                ]},
+            ],
+        }}
+
+        result = self.stores.search('63129', ['string cheese', 'chicken wings'], 'walmart', False, Mock())
+
+        self.client.resolve.assert_called_once_with(
+            self.stores.selected('63129', 'northfork:walmart:2213'),
+            [{'name': 'string cheese'}, {'name': 'chicken wings'}], substitute_count=20)
+        self.assertEqual(len(result['items']), 4)
+        self.assertEqual({item['query'] for item in result['items']}, {'string cheese', 'chicken wings'})
+
     def test_other_store_uses_xbyte_without_street_address(self):
         request = {'zip': '63129', 'selected_store_id': 'xbyte:schnucks:118'}
         set_location(normalize_location(request))
