@@ -40,13 +40,14 @@ class StoreSelection:
 
     def _discover_xbyte(self, zip_code, chains):
         stores, errors, pages_scanned = [], [], 0
-        coverage_complete = bool(chains)
+        coverage_complete = 'schnucks' not in chains
         started = time.monotonic()
-        for retailer in chains:
+        if 'schnucks' in chains:
             try:
-                live_rows, _, pages, has_more = discover_stores(zip_code, chain_name(retailer))
+                live_rows, _, pages, has_more = discover_stores(zip_code)
                 stores.extend(live_rows)
                 pages_scanned += pages
+                coverage_complete = True
                 if has_more:
                     coverage_complete = False
                     errors.append({'provider': 'xbyte', 'code': 'pagination_truncated'})
@@ -105,7 +106,7 @@ class StoreSelection:
         unique = {row['selection_id']: row for row in stores}
         result = {'status': 'partial' if errors else 'ok', 'zip': zip_code,
             'stores': list(unique.values()), 'provider_errors': errors,
-            'sources': [{'provider': 'xbyte', 'mode': 'direct_dl295_grocery_Store_list',
+            'sources': [{'provider': 'xbyte', 'mode': 'dl295_store_discovery',
                          'pages_scanned': pages_scanned,
                          'coverage_complete': xbyte_coverage_complete,
                          'elapsed_ms': xbyte_elapsed_ms},
@@ -139,7 +140,7 @@ class StoreSelection:
         if store['product_provider'] == 'xbyte':
             if not xbyte_api_key():
                 raise ConnectorError('not_configured', 'X-Byte grocery access is not configured.')
-            result = xbyte_search(zip_code, queries, store['retailer_key'], allow)
+            result = xbyte_search(zip_code, queries, store['retailer_key'], allow, selected_store=store)
         else:
             result = self._northfork_products(zip_code, queries, store, location)
         return {**result, 'selected_store': store,
