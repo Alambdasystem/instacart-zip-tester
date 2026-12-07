@@ -154,6 +154,21 @@ class AsyncApiTests(unittest.TestCase):
 class ResolverFreshnessTests(unittest.TestCase):
     def setUp(self):set_location({'postal_code':'63129','country_code':'US'})
     def tearDown(self):set_location(None)
+    def test_empty_selected_store_result_is_not_context_drift(self):
+        from search_service import SearchService
+        from location_context import current_location
+        from provider_session import request_context_id
+        selection='xbyte:schnucks:instacart_schnucks_45328_schnucks'
+        set_location({'postal_code':'63131','country_code':'US','selected_store_id':selection})
+        store={'selection_id':selection,'product_provider':'xbyte'}
+        payload={'items':[],'source_provider':'xbyte','coverage_complete':True,
+                 'selected_store':store,'location':{'requested_zip':'63131','observed_zip':'63131',
+                    'context_id':request_context_id(current_location('63131'))}}
+        service=SearchService(Mock(),SearchCache(),threading.Lock(),lambda *args:payload,provider='selected_store')
+        parts,_,_,missing=service.resolve('63131',['Jif creamy peanut butter 40 oz'],'schnucks',False)
+        self.assertEqual(parts,[])
+        self.assertEqual(missing,['Jif creamy peanut butter 40 oz'])
+
     def test_cached_offer_expiring_during_live_miss_is_not_reissued(self):
         from search_service import SearchService
         clock=[1000];cache=SearchCache(clock=lambda:clock[0]);catalog=Mock()
