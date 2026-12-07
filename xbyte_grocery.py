@@ -1,10 +1,4 @@
-"""Direct X-Byte grocery feed adapter.
-
-The supplied grocery_Store_list endpoint returns paginated product records;
-the documented request does not include a working keyword filter. Search is
-therefore performed over a bounded set of cached X-Byte pages. No browser or
-other-provider fallback is permitted.
-"""
+"""Adapter for X-Byte's authenticated DL295 grocery API."""
 import hashlib
 import json
 import os
@@ -21,7 +15,9 @@ from connector import ConnectorError
 from location_context import current_location
 from provider_session import request_context_id
 
-BASE_URL = 'https://dl295.xbyteapi.com/grocery_Store_list'
+BASE_URL = 'https://dl295.xbyteapi.com'
+STORE_DISCOVERY_PATH = '/store_discovery'
+PRODUCT_DETAILS_PATH = '/product_details'
 MAX_RESPONSE_BYTES = 2_000_000
 REQUEST_TIMEOUT_SECONDS = 20
 # The supplied feed has no confirmed product filter. Keep the live scan bounded
@@ -40,7 +36,8 @@ class XbyteError(Exception):
 
 
 def api_key():
-    return (os.getenv('XBYTE_API_KEY') or os.getenv('XBYTE_GROCERY_API_KEY') or '').strip()
+    return (os.getenv('XBYTE_DL295_API_KEY') or os.getenv('XBYTE_API_KEY')
+            or os.getenv('XBYTE_GROCERY_API_KEY') or '').strip()
 
 
 def chain_name(retailer):
@@ -49,18 +46,19 @@ def chain_name(retailer):
     return names.get(str(retailer or '').casefold())
 
 
-def _page(zip_code, chain, page):
+def _request_page(path, params):
     key = api_key()
     if not key:
         raise XbyteError('not_configured', 'X-Byte grocery access is not configured.', 503)
-    cache_key = (zip_code, chain, page)
+    cache_key = (path, tuple(sorted((str(k), str(v)) for k, v in params.items())))
     now = time.monotonic()
     with _LOCK:
         cached = _PAGES.get(cache_key)
         if cached and now - cached[0] < PAGE_TTL_SECONDS:
             return cached[1], True
-    params = urlencode({'apikey': key, 'Chain': chain, 'zipcode': zip_code, 'Page': page})
-    request = Request(BASE_URL + '?' + params, headers={'Accept': 'application/json'})
+    request = Request(BASE_URL + path + '?' + urlencode(params), headers={
+        'Accept': 'application/json', 'X-API-Key': key,
+    })
     timeout = min(REQUEST_TIMEOUT_SECONDS, deadline.remaining())
     if timeout <= 0:
         raise XbyteError('provider_timeout', 'X-Byte search exceeded its time budget.', 504)
@@ -71,20 +69,22 @@ def _page(zip_code, chain, page):
                 raise XbyteError('invalid_response', 'X-Byte response exceeded the size limit.')
         payload = json.loads(raw)
     except HTTPError as error:
-        # X-Byte returns useful 400-level feed conditions in a JSON envelope.
-        # Classify them without ever returning/logging the raw body, which can
-        # include the API key in its request URL.
+        # Never return or log the raw body or request URL.
         try:
             error_payload = json.loads(error.read(MAX_RESPONSE_BYTES + 1))
             response_body = error_payload.get('response') if isinstance(error_payload, dict) else None
             messages = response_body if isinstance(response_body, list) else [response_body]
             message = ' '.join(str(row.get('error') or '') for row in messages if isinstance(row, dict)).casefold()
+            if isinstance(response_body, dict):
+                message = ' '.join((message, str(response_body.get('error') or '')).casefold())
         except (ValueError, TypeError):
             message = ''
         if error.code == 400 and 'no records found for zipcode' in message:
             raise XbyteError('store_not_found', 'X-Byte has no grocery records for this retailer and ZIP.', 404) from None
         if error.code == 400 and 'invalid chain' in message:
             raise XbyteError('unsupported_retailer', 'X-Byte does not support this retailer chain.', 422) from None
+        if error.code == 401:
+            raise XbyteError('provider_authentication_error', 'X-Byte rejected the configured API credential.', 502) from None
         code = 'provider_quota' if error.code in (402, 429) else 'provider_error'
         raise XbyteError(code, f'X-Byte returned HTTP {error.code}.', 429 if code == 'provider_quota' else 502) from None
     except (TimeoutError, OSError, URLError):
@@ -93,9 +93,11 @@ def _page(zip_code, chain, page):
         raise XbyteError('invalid_response', 'X-Byte returned invalid JSON.') from None
     response = payload.get('response') if isinstance(payload, dict) else None
     rows = response.get('results') if isinstance(response, dict) else None
-    if (not isinstance(response, dict) or not isinstance(rows, list)
-            or str(payload.get('status_code')) != '200'):
-        raise XbyteError('invalid_response', 'X-Byte did not return a grocery product page.')
+    status_code = payload.get('status_code') if isinstance(payload, dict) else None
+    if status_code is None and isinstance(payload, dict) and isinstance(payload.get('request_log'), dict):
+        status_code = payload['request_log'].get('status')
+    if (not isinstance(response, dict) or not isinstance(rows, list) or str(status_code) != '200'):
+        raise XbyteError('invalid_response', 'X-Byte did not return a valid grocery page.')
     with _LOCK:
         _PAGES[cache_key] = (now, payload)
         for old_key, entry in list(_PAGES.items()):
@@ -104,19 +106,27 @@ def _page(zip_code, chain, page):
     return payload, False
 
 
+def _page(zip_code, chain, page, keyword=None):
+    """Fetch one product page; authentication is header-only per X-Byte docs."""
+    params = {'zipcode': zip_code, 'page': page}
+    if keyword:
+        params['keyword'] = keyword
+    return _request_page(PRODUCT_DETAILS_PATH, params)
+
+
 def _rows(payload):
     return payload['response']['results']
 
 
-def discover_stores(zip_code, chain):
-    """Collect distinct ZIP-matched branches from a bounded X-Byte feed scan."""
+def discover_stores(zip_code, chain=None):
+    """Collect ZIP-matched direct and Instacart Schnucks stores."""
     branches = {}
     cache_hits = 0
     page_count = 0
     has_more = False
     for page in range(1, MAX_STORE_PAGES + 1):
         deadline.check()
-        payload, cached = _page(zip_code, chain, page)
+        payload, cached = _request_page(STORE_DISCOVERY_PATH, {'zipcode': zip_code, 'page': page})
         cache_hits += int(cached)
         page_count = page
         response = payload['response']
@@ -124,27 +134,36 @@ def discover_stores(zip_code, chain):
             if not isinstance(row, dict):
                 continue
             branch_zip = str(row.get('zipcode') or '').strip()
+            source_platform = str(row.get('source_platform') or '').strip()
+            if source_platform.casefold() not in ('schnucks', 'instacart_schnucks'):
+                continue
             identifier = str(row.get('store_id') or '').strip()
             name = str(row.get('store_name') or '').strip()
+            unique_id = str(row.get('unique_id') or '').strip()
             if branch_zip != zip_code or not identifier or not name:
                 continue
-            branches[identifier] = {
-                'identifier': identifier, 'name': name, 'retailer_key': chain.casefold(),
-                'address': row.get('address'), 'city': None, 'state': None,
-                'zip': branch_zip, 'selection_id': f'xbyte:{chain.casefold()}:{identifier}',
-                'provider': 'xbyte', 'source_provider': 'xbyte',
+            selection_key = unique_id or f'{source_platform.casefold()}_{identifier}'
+            branches[(source_platform.casefold(), identifier)] = {
+                'identifier': identifier, 'name': name, 'retailer_key': 'schnucks',
+                'address': row.get('address'), 'city': row.get('city'), 'state': row.get('State'),
+                'zip': branch_zip, 'selection_id': f'xbyte:schnucks:{selection_key}',
+                'provider': 'xbyte', 'source_provider': 'xbyte', 'source_platform': source_platform,
+                'source_unique_id': unique_id, 'location_id': row.get('location_id'),
+                'retailer_id': row.get('retailer_id'), 'store_type': row.get('store_type'),
+                'latitude': row.get('latitude'), 'longitude': row.get('longitude'),
+                'last_updated': row.get('last_updated'),
                 'source_kind': 'live_feed', 'product_provider': 'xbyte',
                 'checkout_provider': 'northfork', 'requested_zip': zip_code,
                 'store_branch_verified': True,
             }
-        has_more = str(response.get('Has Next Page', '')).casefold() == 'true'
+        has_more = bool(response.get('has_next_page'))
         if not has_more:
             break
     return list(branches.values()), cache_hits == page_count, page_count, has_more
 
 
 def _price(row):
-    for field in ('Deal Price', 'Regular Price'):
+    for field in ('price', 'Deal Price', 'Regular Price'):
         raw = row.get(field)
         if raw in (None, ''):
             continue
@@ -157,6 +176,26 @@ def _price(row):
             except InvalidOperation:
                 pass
     return None, None
+
+
+def _normalize_product_row(row):
+    """Translate X-Byte's current response fields into the matcher model."""
+    if 'product_name' not in row:
+        return row
+    return {**row,
+        'Product Name': row.get('product_name'),
+        'Product Id': row.get('product_id'),
+        'Upc': row.get('upc'),
+        'Brand': row.get('brand'),
+        'price': row.get('price'),
+        'Deal Price': None,
+        'Regular Price': None,
+        'Package Size Measure': row.get('size'),
+        'package Size Uom': '',
+        'Availability': row.get('stock_level'),
+        'Product Url': row.get('product_url'),
+        'Product Image': row.get('product_image'),
+    }
 
 
 _PACKAGING_AND_SIZE_TERMS = {
@@ -265,8 +304,8 @@ def _matches(query, row):
     return _match_mode(query, row) is not None
 
 
-def search_live(zip_code, queries, retailer, allow=False):
-    """Search X-Byte's paginated feed, never falling back to browser/provider."""
+def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
+    """Search X-Byte's selected-store view without provider fallback."""
     chain = chain_name(retailer)
     if not chain:
         raise ConnectorError('unsupported_retailer', 'X-Byte grocery search does not support this retailer.')
@@ -275,46 +314,50 @@ def search_live(zip_code, queries, retailer, allow=False):
     location = current_location(zip_code)
     selection_id = location.get('selected_store_id')
     selected_branch = None
+    selected_platform = None
     if selection_id:
         pieces = selection_id.split(':')
         if len(pieces) != 3 or pieces[0] != 'xbyte' or pieces[1] != retailer:
             raise ConnectorError('store_mismatch', 'The selected store is not an X-Byte store for this retailer.')
-        selected_branch = pieces[2]
+        selected_branch = str((selected_store or {}).get('identifier') or pieces[2])
+        selected_platform = (selected_store or {}).get('source_platform')
 
     found = {query: [] for query in queries}
     used_category_fallback = False
     hit_pages = fetched_pages = 0
-    has_next = True
-    total_records = None
-    for page in range(1, MAX_SEARCH_PAGES + 1):
-        deadline.check()
-        try:
-            payload, hit = _page(zip_code, chain, page)
-        except XbyteError as error:
-            if error.code == 'provider_timeout':
-                raise ConnectorError('provider_timeout', error.message) from None
-            if error.code == 'not_configured':
+    incomplete_queries = []
+    total_records = 0
+    for query in queries:
+        has_next = True
+        for page in range(1, MAX_SEARCH_PAGES + 1):
+            deadline.check()
+            try:
+                payload, hit = _page(zip_code, chain, page, query)
+            except XbyteError as error:
                 raise ConnectorError(error.code, error.message) from None
-            raise ConnectorError(error.code, error.message) from None
-        hit_pages += int(hit)
-        fetched_pages += int(not hit)
-        response = payload['response']
-        has_next = str(response.get('Has Next Page', '')).casefold() == 'true'
-        total_records = response.get('Total Records', total_records)
-        for row in _rows(payload):
-            if not isinstance(row, dict) or str(row.get('zipcode') or '') != zip_code:
-                continue
-            if selected_branch and str(row.get('store_id') or '') != selected_branch:
-                continue
-            for query in queries:
+            hit_pages += int(hit)
+            fetched_pages += int(not hit)
+            response = payload['response']
+            has_next = bool(response.get('has_next_page'))
+            total_records = max(total_records, int(response.get('total_records') or 0))
+            for raw_row in _rows(payload):
+                if not isinstance(raw_row, dict):
+                    continue
+                row = _normalize_product_row(raw_row)
+                if str(row.get('zipcode') or '') != zip_code:
+                    continue
+                if selected_branch and str(row.get('store_id') or '') != selected_branch:
+                    continue
+                if selected_platform and str(row.get('source_platform') or '').casefold() != str(selected_platform).casefold():
+                    continue
                 match_mode = _match_mode(query, row)
                 if match_mode and len(found[query]) < 20:
                     found[query].append((row, match_mode))
                     used_category_fallback = used_category_fallback or match_mode == 'category_fallback'
-        # The feed has no keyword filter. Keep scanning the bounded page range
-        # so early incidental matches do not hide stronger products later.
-        if not has_next:
-            break
+            if not has_next:
+                break
+        if has_next:
+            incomplete_queries.append(query)
 
     result_items = []
     verified_branch = False
@@ -333,29 +376,35 @@ def search_live(zip_code, queries, retailer, allow=False):
             size_parts = [str(row.get('Package Size Measure')) if row.get('Package Size Measure') is not None else '',
                           str(row.get('package Size Uom') or '')]
             size = ' '.join(part for part in size_parts if part).strip() or None
-            item_id = hashlib.sha256(json.dumps([chain, zip_code, store_id, identifier]).encode()).hexdigest()[:24]
+            source_platform = str(row.get('source_platform') or '')
+            item_id = hashlib.sha256(json.dumps([chain, zip_code, source_platform, store_id, identifier]).encode()).hexdigest()[:24]
             availability = row.get('Availability')
+            availability_text = str(availability or '').casefold()
+            available = availability is True or availability_text in ('true', 'instock', 'highlyinstock', 'in stock', 'available')
+            unavailable = availability is False or availability_text in ('false', 'outofstock', 'out of stock', 'unavailable')
+            upc = row.get('Upc')
             result_items.append({
                 'id': item_id, 'name': name, 'brand': row.get('Brand'), 'size': size,
                 'price': float(price), 'currency': 'USD', 'query': query, 'retailer': retailer,
-                'source': 'xbyte', 'source_provider': 'xbyte', 'observed_zip': zip_code,
-                'requested_zip': zip_code, 'image_url': None, 'url': row.get('Product Url'),
-                'availability': 'in_stock' if availability is True else 'out_of_stock' if availability is False else None,
+                'source': 'xbyte', 'source_provider': 'xbyte', 'source_platform': source_platform,
+                'observed_zip': zip_code, 'requested_zip': zip_code,
+                'image_url': row.get('Product Image'), 'url': row.get('Product Url'),
+                'availability': 'in_stock' if available else 'out_of_stock' if unavailable else None,
                 'external_id': identifier, 'provider_location_id': store_id or None,
+                'upc': upc, 'source_unique_id': row.get('unique_id'),
+                'last_updated': row.get('last_updated'),
                 'selected_store_id': selection_id or '', 'price_basis': 'unspecified',
                 'price_basis_verified': False, 'price_unit': None,
                 'query_match_type': match_mode,
                 'promotion_text': row.get('Deal Price'), 'price_field': price_field,
             })
-    complete = not has_next
-    # The feed does not filter by query. Even when all requested terms appear,
-    # an early match does not mean this bounded scan covered the full feed.
+    complete = not incomplete_queries
     warning = None if complete else (
-        f'X-Byte search scanned {page} pages and stopped before the feed ended; '
-        'results are partial and missing terms are not confirmed unavailable.'
+        'X-Byte product search reached its page limit for some terms; '
+        'results are partial and missing products are not confirmed unavailable.'
     )
     if not result_items and not complete:
-        raise ConnectorError('search_incomplete', f'X-Byte returned no matches in the first {page} pages; the feed has more pages and absence is not confirmed.')
+        raise ConnectorError('search_incomplete', 'X-Byte returned no matches before the product feed ended; absence is not confirmed unavailable.')
     return {
         'items': result_items, 'source_provider': 'xbyte', 'coverage_complete': complete,
         'location': {
@@ -366,8 +415,9 @@ def search_live(zip_code, queries, retailer, allow=False):
             'delivery_serviceability_verified': False,
         },
         'warnings': ([warning] if warning else []) + (['Some results matched the core product/category term only; review the product title, brand, flavor, and size before selecting.'] if used_category_fallback else []),
-        'retailers': [{'id': retailer, 'name': chain, 'products_returned': len(result_items)}],
-        'diagnostics': [{'provider': 'xbyte', 'pages_scanned': page,
+        'retailers': [{'id': retailer, 'name': (selected_store or {}).get('name', chain), 'products_returned': len(result_items)}],
+        'diagnostics': [{'provider': 'xbyte', 'pages_scanned': None if complete else MAX_SEARCH_PAGES,
                          'pages_fetched': fetched_pages, 'page_cache_hits': hit_pages,
-                         'total_records': total_records, 'coverage_complete': complete}],
+                         'total_records': total_records, 'coverage_complete': complete,
+                         'incomplete_queries': incomplete_queries}],
     }
