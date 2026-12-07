@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Alambda Grocery API",
-    "version": "0.19.1",
-    "description": "Grocery workflow: ZIP store discovery combines the direct X-Byte DL295 grocery_Store_list feed with eligible Northfork store candidates. Select a returned store before searching. Product search routes Walmart/Target to Northfork and supported X-Byte chains to the direct DL295 feed. The X-Byte feed is paginated and has no effective keyword filter; product matching scans at most eight pages and marks partial coverage when the feed has more pages. Long basket labels may return explicitly tagged category-level candidates only when all meaningful requested qualifiers match; missing brand, flavor, type, or package-size qualifiers are excluded. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used. Store discovery calls X-Byte and Northfork concurrently and reports per-provider elapsed_ms; X-Byte pages_scanned aggregates configured chains. Separate restaurant discovery uses server-side X-Byte DL295 restaurant_list and restaurant_menu endpoints for Uber Eats and DoorDash; restaurant routes preserve the supplier response and explicitly do not verify branch location or delivery eligibility."
+    "version": "0.19.2",
+    "description": "Grocery workflow: ZIP store discovery combines X-Byte DL295 /store_discovery results with eligible Northfork store candidates. X-Byte records preserve source_platform so direct Schnucks and Instacart Schnucks remain distinct. Product search routes Walmart/Target to Northfork and selected Schnucks branches to X-Byte DL295 /product_details using header-only API-key authentication. Product results are filtered to the selected store ID and source_platform. X-Byte pagination is bounded and reports partial coverage when has_next_page remains true. Long basket labels may return explicitly tagged category-level candidates only when all meaningful requested qualifiers match; missing brand, flavor, type, or package-size qualifiers are excluded. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used. Store discovery calls X-Byte and Northfork concurrently and reports per-provider elapsed_ms. Separate restaurant discovery uses server-side X-Byte DL295 restaurant_list and restaurant_menu endpoints for Uber Eats and DoorDash; restaurant routes preserve the supplier response and explicitly do not verify branch location or delivery eligibility."
   },
   "servers": [
     {
@@ -127,7 +127,7 @@
             }
           }
         },
-        "description": "Requires selected_store_id from GET /api/v1/stores. Walmart and Target use Northfork product search; other currently supported X-Byte chains use https://dl295.xbyteapi.com/grocery_Store_list. ZIP is sufficient. X-Byte query terms are matched locally across up to eight pages because no product keyword filter is confirmed. A basket label may return candidates tagged `query_match_type: category_fallback` when the title contains only a category-level match or an unrequested variant (for example, Plantain Bananas for a bananas query); these are not exact identity matches and require shopper review. A bounded scan is marked incomplete; missing products are not confirmed unavailable. No FoodSpark URL, Instacart browser fallback, or alternate supplier retry is used.",
+        "description": "Requires selected_store_id from GET /api/v1/stores. Walmart and Target use Northfork product search; Schnucks uses X-Byte DL295 /product_details with ZIP and keyword, then filters by selected store ID and source_platform. ZIP is sufficient. X-Byte keyword results paginate through has_next_page; bounded scans are marked incomplete. A basket label may return candidates tagged `query_match_type: category_fallback` when the title contains only a category-level match or an unrequested variant (for example, Plantain Bananas for a bananas query); these are not exact identity matches and require shopper review. A bounded scan is marked incomplete; missing products are not confirmed unavailable. No FoodSpark URL, Instacart browser fallback, or alternate supplier retry is used.",
         "security": []
       }
     },
@@ -903,7 +903,7 @@
           }
         },
         "security": [],
-        "description": "Uses the same selected-store routing as POST /api/v1/search: Northfork for Walmart/Target, direct X-Byte DL295 feed for supported X-Byte chains. Requires a selection_id from ZIP store discovery. No browser or FoodSpark-hosted fallback is used."
+        "description": "Uses the same selected-store routing as POST /api/v1/search: Northfork for Walmart/Target and X-Byte DL295 /product_details for selected Schnucks stores. Requires a selection_id from ZIP store discovery. No browser or FoodSpark-hosted fallback is used."
       }
     },
     "/api/v1/search/jobs/{id}": {
@@ -2203,7 +2203,7 @@
           "Stores"
         ],
         "summary": "Combined store selection by ZIP",
-        "description": "Combines live X-Byte DL295 branch observations with eligible Northfork stores by ZIP. Northfork-only Walmart/Target product-store candidates are retained; a Northfork ID is never treated as an X-Byte branch ID. Store source and branch ZIP remain explicit. All stores use Northfork checkout. X-Byte branch coverage may be partial because branch identity is derived from the paginated grocery product feed.",
+        "description": "Combines X-Byte DL295 /store_discovery records with eligible Northfork stores by ZIP. Direct Schnucks and Instacart Schnucks preserve distinct source_platform and store IDs. Northfork-only Walmart/Target product-store candidates are retained; a Northfork ID is never treated as an X-Byte branch ID. Store source and branch ZIP remain explicit. All stores use Northfork checkout. X-Byte coverage may be partial when store pagination remains.",
         "parameters": [
           {
             "name": "zip",
@@ -2231,7 +2231,7 @@
                   "sources": [
                     {
                       "provider": "xbyte",
-                      "mode": "direct_dl295_grocery_Store_list"
+                      "mode": "dl295_store_discovery"
                     },
                     {
                       "provider": "northfork",
@@ -3180,7 +3180,7 @@
             }
           }
         ],
-        "description": "Requires a five-digit ZIP and selected_store_id returned by GET /api/v1/stores for that ZIP, plus one to sixty query strings. The retailer is derived from the selected store; any supplied retailer must match. Walmart and Target use Northfork; supported X-Byte chains use the direct DL295 grocery_Store_list feed. No street address is required. X-Byte query terms are matched locally over a maximum eight-page scan. Partial coverage is explicitly reported; no provider fallback occurs. Query strings may contain spaces and are passed as complete terms; for example, use \"string cheese\" as one query. The selected Northfork route asks for up to 20 candidates per term, but Northfork may return fewer and provides no product-results continuation through this route.",
+        "description": "Requires a five-digit ZIP and selected_store_id returned by GET /api/v1/stores for that ZIP, plus one to sixty query strings. The retailer is derived from the selected store; any supplied retailer must match. Walmart and Target use Northfork; selected Schnucks stores use X-Byte DL295 /product_details with server-side X-API-Key authentication. Results are filtered by selected source platform and store ID. Product pages follow has_next_page up to the configured page bound, and incomplete coverage is explicitly reported; no provider fallback occurs. Query strings may contain spaces and are passed as complete terms; for example, use \"string cheese\" as one query. The selected Northfork route asks for up to 20 candidates per term, but Northfork may return fewer and provides no product-results continuation through this route.",
         "additionalProperties": false,
         "allOf": [
           {
@@ -4117,7 +4117,7 @@
             "type": "string",
             "pattern": "^([a-z0-9][a-z0-9-]{0,63})?$",
             "default": "",
-            "description": "Retailer slug. With full location.address and configured server access, selected-store shopping search uses the direct X-Byte DL295 feed; an unselected-store request is rejected."
+            "description": "Retailer slug. Selected Schnucks search uses X-Byte DL295 /product_details with the selected store and source platform; an unselected-store request is rejected."
           },
           "allow_unverified_location": {
             "type": "boolean",
@@ -5527,7 +5527,7 @@
             }
           }
         ],
-        "description": "Requires a five-digit ZIP and selected_store_id returned by GET /api/v1/stores for that ZIP, plus one to sixty query strings. The retailer is derived from the selected store; any supplied retailer must match. Walmart and Target use Northfork; supported X-Byte chains use the direct DL295 grocery_Store_list feed. No street address is required. X-Byte query terms are matched locally over a maximum eight-page scan. Partial coverage is explicitly reported; no provider fallback occurs.",
+        "description": "Requires a five-digit ZIP and selected_store_id returned by GET /api/v1/stores for that ZIP, plus one to sixty query strings. The retailer is derived from the selected store; any supplied retailer must match. Walmart and Target use Northfork; selected Schnucks stores use X-Byte DL295 /product_details with server-side X-API-Key authentication. Results are filtered by selected source platform and store ID. Product pages follow has_next_page up to the configured page bound, and incomplete coverage is explicitly reported; no provider fallback occurs.",
         "additionalProperties": false,
         "allOf": [
           {
@@ -5578,7 +5578,7 @@
             "type": "string",
             "pattern": "^([a-z0-9][a-z0-9-]{0,63})?$",
             "default": "",
-            "description": "Retailer slug. With full location.address and configured server access, selected-store shopping search uses the direct X-Byte DL295 feed; an unselected-store request is rejected."
+            "description": "Retailer slug. Selected Schnucks search uses X-Byte DL295 /product_details with the selected store and source platform; an unselected-store request is rejected."
           },
           "allow_unverified_location": {
             "type": "boolean",
@@ -5914,7 +5914,7 @@
           },
           "coverage_complete": {
             "type": "boolean",
-            "description": "True only when the selected provider confirms complete query coverage. Bounded X-Byte feed scans generally return false."
+            "description": "True only when the selected provider confirms complete query coverage. Bounded X-Byte page scans may return false when has_next_page remains true."
           },
           "selected_store": {
             "$ref": "#/components/schemas/SelectedStore"
