@@ -87,14 +87,15 @@ class StoreSelectionTests(unittest.TestCase):
         self.assertIn('elapsed_ms', result['sources'][1])
         self.assertEqual(result['stores'][0]['selection_id'], 'xbyte:schnucks:118')
 
-    def test_xbyte_discovery_page_count_is_aggregated_across_chains(self):
+    def test_xbyte_discovery_uses_unified_store_endpoint_once(self):
         directory = {'stores': [
             {'retailer_key': 'schnucks'}, {'retailer_key': 'dierbergs'}]}
         stores = StoreSelection(lambda: self.client, directory=directory)
-        with patch('store_selection.discover_stores', side_effect=[([], False, 3, False), ([], False, 5, True)]):
+        with patch('store_selection.discover_stores', return_value=([], False, 3, False)) as discover:
             result = stores.discover('63129')
-        self.assertEqual(result['sources'][0]['pages_scanned'], 8)
-        self.assertFalse(result['sources'][0]['coverage_complete'])
+        self.assertEqual(result['sources'][0]['pages_scanned'], 3)
+        self.assertTrue(result['sources'][0]['coverage_complete'])
+        discover.assert_called_once_with('63129')
 
     def test_directory_zip_partition_and_partial_failure(self):
         self.client.stores.side_effect = CheckoutError('provider_timeout', 'Timeout')
@@ -161,7 +162,8 @@ class StoreSelectionTests(unittest.TestCase):
                 'product_provider': 'xbyte', 'checkout_provider': 'northfork',
                 'requested_zip': '63129', 'store_branch_verified': True}], False, 1, False)):
             result = self.stores.search('63129', ['milk'], 'schnucks', False, xbyte)
-        xbyte.assert_called_once_with('63129', ['milk'], 'schnucks', False)
+        self.assertEqual(xbyte.call_args.args[:4], ('63129', ['milk'], 'schnucks', False))
+        self.assertEqual(xbyte.call_args.kwargs['selected_store']['identifier'], '118')
         self.client.resolve.assert_not_called()
         self.assertEqual(result['selected_store']['identifier'], '118')
 
