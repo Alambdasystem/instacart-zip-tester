@@ -33,9 +33,19 @@ class SearchService:
                     return False
                 selected_store_id = current_location(z).get('selected_store_id')
                 items = payload.get('items', [])
+                if not items:
+                    # A valid selected-store search may return no matching rows.
+                    # Validate the provider and server-resolved store context
+                    # rather than treating an empty result as context drift.
+                    selected_store = payload.get('selected_store')
+                    return bool(
+                        payload.get('source_provider') in ('xbyte', 'northfork')
+                        and isinstance(selected_store, dict)
+                        and selected_store.get('selection_id') == selected_store_id
+                    )
                 # Old browser/FoodSpark snapshots cannot be presented as current
                 # selected-store offers, even if they share the old cache namespace.
-                return bool(items) and all(
+                return all(
                     item.get('source_provider') in ('xbyte', 'northfork')
                     and item.get('source') != 'foodspark'
                     and item.get('selected_store_id') == selected_store_id
