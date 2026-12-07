@@ -1,4 +1,4 @@
-# NeadZ Grocery and Restaurant API Contract — v0.19.1
+# NeadZ Grocery and Restaurant API Contract — v0.19.2
 
 This contract describes the active selected-store grocery flow. The only providers used for store discovery and product search are X-Byte and Northfork. Checkout always goes through Northfork. There is no FoodSpark-hosted URL, Instacart browser fallback, or provider retry on failure.
 
@@ -6,8 +6,8 @@ This contract describes the active selected-store grocery flow. The only provide
 
 | User action | Route | Behavior |
 | --- | --- | --- |
-| Show stores for ZIP | `GET /api/v1/stores?zip=63129` | Combines X-Byte DL295 branch observations with eligible Northfork store candidates concurrently. Each source reports `elapsed_ms`; X-Byte `pages_scanned` aggregates configured chains. `selection_id` is provider-specific and must be preserved. |
-| Search product at selected store | `POST /api/v1/search` | Requires the returned `selected_store_id`. Walmart/Target go to Northfork. Supported X-Byte chains go to `https://dl295.xbyteapi.com/grocery_Store_list`. |
+| Show stores for ZIP | `GET /api/v1/stores?zip=63131` | Combines X-Byte `/store_discovery` records with eligible Northfork store candidates concurrently. X-Byte's `source_platform` distinguishes direct Schnucks from Schnucks through Instacart. Preserve the returned provider-specific `selection_id`. |
+| Search product at selected store | `POST /api/v1/search` | Requires the returned `selected_store_id`. Walmart/Target go to Northfork. Schnucks uses X-Byte `/product_details` with ZIP and keyword, filtered to the selected store ID and `source_platform`. |
 | Discover checkout branches | `GET /api/v1/checkout/stores?zip=63129` | Northfork checkout candidates, separate from X-Byte store IDs. |
 | Resolve checkout items | `POST /api/v1/checkout/resolve` | Maps selected products to Northfork product IDs for the chosen Northfork store. |
 | Open the retailer cart | `POST /api/v1/checkout/handoff` | Sends chosen Northfork IDs and quantities to Northfork and returns its handoff URL. The API does not place an order. |
@@ -33,9 +33,9 @@ ZIP is search context only. Restaurant branch location and delivery eligibility 
 
 ## X-Byte feed and coverage
 
-The server sends the X-Byte key to the exact `https://dl295.xbyteapi.com/grocery_Store_list` URL with `apikey`, `Chain`, `zipcode`, and `Page`. The feed is paginated and does not provide a confirmed keyword filter, so the API matches query terms locally over up to eight pages. A basket label may return candidates tagged `query_match_type: category_fallback` when only a category-level match is found or the title includes an unrequested variant (for example, Plantain Bananas for a bananas query). These are not exact identity matches and require shopper review. Rows missing requested brand, flavor, type, or package-size qualifiers are excluded; shoppers must still review the returned title and size before selecting. Preserve `coverage_complete`, `warnings`, and provider diagnostics. An incomplete scan means missing products are unknown, not unavailable.
+The server calls `https://dl295.xbyteapi.com/store_discovery?zipcode=…&page=…` and `https://dl295.xbyteapi.com/product_details?zipcode=…&keyword=…&page=…`. It sends the server-side key in the `X-API-Key` header only. The product endpoint returns a combined ZIP feed; Alambda filters it to the selected store and `source_platform` before returning app results. Pagination is reported through `has_next_page`. A basket label may return candidates tagged `query_match_type: category_fallback` when only a category-level match is found or the title includes an unrequested variant (for example, Plantain Bananas for a bananas query). These are not exact identity matches and require shopper review. Rows missing requested brand, flavor, type, or package-size qualifiers are excluded; shoppers must still review the returned title and size before selecting. Preserve `coverage_complete`, `warnings`, and provider diagnostics. An incomplete scan means missing products are unknown, not unavailable.
 
-Configure the credential on the server as `XBYTE_API_KEY` or `XBYTE_GROCERY_API_KEY`. Never place credentials in the mobile app or logs.
+Configure the credential on the server as `XBYTE_DL295_API_KEY`, or reuse the existing `XBYTE_API_KEY` / `XBYTE_GROCERY_API_KEY`. Never place credentials in the mobile app, URL query parameters, or logs.
 
 ## Client sequence
 

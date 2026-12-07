@@ -197,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
                 if data.get('mode', 'fixture') == 'live' and (
                         selected == 'xbyte_foodspark' or 'xbyte_foodspark' in suppliers):
                     return self.send(410, {'error':'provider_removed',
-                        'message':'Live X-Byte provider-lab reads are disabled. Use selected-store /api/v1/search, which calls the direct DL295 grocery feed.'})
+                        'message':'Live X-Byte provider-lab reads are disabled. Use selected-store /api/v1/search, which calls the authenticated DL295 store_discovery and product_details endpoints.'})
                 try:
                     code,outcome=PROVIDER_TESTS.run(data,self.headers.get('Authorization',''),comparison=self.path.endswith('/compare'))
                     return self.send(code,outcome)
