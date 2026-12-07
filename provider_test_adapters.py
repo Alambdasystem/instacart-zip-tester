@@ -328,5 +328,5 @@ def fetch_provider(provider, request, reserve):
     key = _configured_key(provider)
     transport = _Transport(provider, key, reserve)
     if provider == 'xbyte_foodspark':
-        raise ProviderReadError('provider_removed', 'Use the direct X-Byte DL295 grocery feed through the selected-store search API.', 410)
+        raise ProviderReadError('provider_removed', 'Use the authenticated X-Byte DL295 grocery API through the selected-store search API.', 410)
     return _fetch_northfork(request, transport)
