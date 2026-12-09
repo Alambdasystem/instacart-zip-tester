@@ -31,7 +31,7 @@ class XbyteGroceryTests(unittest.TestCase):
             'package Size Uom': 'GAL', 'Availability': True, 'Product Url': 'https://schnucks.com/item'}
 
     def test_search_uses_direct_feed_and_maps_store_products(self):
-        payload = self.page([self.row('Schnucks Whole Milk', 10)], next_page=True)
+        payload = self.page([self.row('Schnucks Whole Milk', 10)], next_page=False)
         with patch.dict(os.environ, {'XBYTE_API_KEY': 'synthetic-key'}, clear=True), \
              patch.object(xbyte, '_page', return_value=(payload, False)) as page:
             result = xbyte.search_live('63131', ['milk'], 'schnucks')
@@ -47,13 +47,37 @@ class XbyteGroceryTests(unittest.TestCase):
         self.assertEqual(result['items'][0]['upc'], '0001234567890')
         self.assertIsNotNone(result['items'][0]['image_url'])
 
-    def test_search_filters_selected_branch_and_reports_partial_coverage(self):
-        payload = self.page([self.row('Whole Milk', 10, store='999')], next_page=True)
+    def test_search_filters_out_products_from_an_unselected_branch(self):
+        payload = self.page([self.row('Whole Milk', 10, store='999')], next_page=False)
         with patch.dict(os.environ, {'XBYTE_API_KEY': 'synthetic-key'}, clear=True), \
-             patch.object(xbyte, 'MAX_SEARCH_PAGES', 1), \
              patch.object(xbyte, '_page', return_value=(payload, False)):
-            with self.assertRaisesRegex(ConnectorError, 'before the product feed ended'):
-                xbyte.search_live('63131', ['milk'], 'schnucks')
+            result = xbyte.search_live('63131', ['milk'], 'schnucks')
+        self.assertEqual(result['items'], [])
+        self.assertTrue(result['coverage_complete'])
+
+    def test_search_returns_partial_results_when_a_later_page_times_out(self):
+        first = self.page([self.row('Schnucks Whole Milk', 10)], next_page=True)
+        timeout = xbyte.XbyteError('provider_timeout', 'page timed out', 504)
+        with patch.dict(os.environ, {'XBYTE_API_KEY': 'synthetic-key'}, clear=True), \
+             patch.object(xbyte, '_page', side_effect=[(first, False), timeout]):
+            result = xbyte.search_live('63131', ['milk'], 'schnucks')
+        self.assertEqual([item['name'] for item in result['items']], ['Schnucks Whole Milk'])
+        self.assertFalse(result['coverage_complete'])
+        self.assertEqual(result['diagnostics'][0]['pages_scanned'], 1)
+        self.assertEqual(result['diagnostics'][0]['incomplete_queries'], ['milk'])
+
+    def test_search_has_no_twenty_product_cap_and_preserves_unit_price(self):
+        rows = []
+        for item_id in range(1, 26):
+            row = self.row('Schnucks Whole Milk', item_id)
+            row['price_per_unit'] = '$0.25 / cup'
+            rows.append(row)
+        payload = self.page(rows, next_page=False)
+        with patch.dict(os.environ, {'XBYTE_API_KEY': 'synthetic-key'}, clear=True), \
+             patch.object(xbyte, '_page', return_value=(payload, False)):
+            result = xbyte.search_live('63131', ['milk'], 'schnucks')
+        self.assertEqual(len(result['items']), 25)
+        self.assertEqual(result['items'][0]['price_per_unit'], '$0.25 / cup')
 
     def test_search_scans_past_description_matches_for_title_match(self):
         incidental = self.row('Belgioioso Ricotta Cup', 10)
@@ -61,17 +85,15 @@ class XbyteGroceryTests(unittest.TestCase):
         first = self.page([incidental], next_page=True)
         second = self.page([self.row('Schnucks Whole Milk', 11)], next_page=False)
         with patch.dict(os.environ, {'XBYTE_API_KEY': 'synthetic-key'}, clear=True), \
-             patch.object(xbyte, 'MAX_SEARCH_PAGES', 2), \
              patch.object(xbyte, '_page', side_effect=[(first, False), (second, False)]) as page:
             result = xbyte.search_live('63131', ['whole milk'], 'schnucks')
         self.assertEqual([item['name'] for item in result['items']], ['Schnucks Whole Milk'])
         self.assertEqual(page.call_count, 2)
 
-    def test_search_finds_products_after_the_old_eight_page_cutoff(self):
+    def test_search_follows_has_next_page_past_old_eight_page_cutoff(self):
         empty_pages = [self.page([], next_page=True) for _ in range(8)]
         final_page = self.page([self.row('Schnucks Whole Milk', 12)], next_page=False)
         with patch.dict(os.environ, {'XBYTE_API_KEY': 'synthetic-key'}, clear=True), \
-             patch.object(xbyte, 'MAX_SEARCH_PAGES', 64), \
              patch.object(xbyte, '_page', side_effect=[*((p, False) for p in empty_pages), (final_page, False)]) as page:
             result = xbyte.search_live('63131', ['whole milk'], 'schnucks')
         self.assertEqual([item['name'] for item in result['items']], ['Schnucks Whole Milk'])
