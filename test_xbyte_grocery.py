@@ -79,6 +79,16 @@ class XbyteGroceryTests(unittest.TestCase):
         self.assertEqual(len(result['items']), 25)
         self.assertEqual(result['items'][0]['price_per_unit'], '$0.25 / cup')
 
+    def test_search_normalizes_upc_to_a_string_without_losing_leading_zeroes(self):
+        row = self.row('Schnucks Whole Milk', 55)
+        row['upc'] = '00001234567890'
+        payload = self.page([row])
+        with patch.dict(os.environ, {'XBYTE_API_KEY': 'synthetic-key'}, clear=True), \
+             patch.object(xbyte, '_page', return_value=(payload, False)):
+            result = xbyte.search_live('63131', ['milk'], 'schnucks')
+        self.assertEqual(result['items'][0]['upc'], '00001234567890')
+        self.assertIsInstance(result['items'][0]['upc'], str)
+
     def test_search_scans_past_description_matches_for_title_match(self):
         incidental = self.row('Belgioioso Ricotta Cup', 10)
         incidental['Description'] = 'Made with whole milk'

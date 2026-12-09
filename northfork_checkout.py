@@ -319,7 +319,9 @@ class CheckoutSessions:
                 candidates.append({**{key: product[key] for key in ('id', 'name', 'brand', 'price', 'currency_code', 'size', 'unit_of_size', 'quantity', 'in_stock', 'pdp_url', 'image_url') if key in product}, 'external_id': str(product_id)})
             resolved_lines.append({'item_id': selected['item_id'], 'source_product': {
                 'name': selected['item'].get('name'), 'brand': selected['item'].get('brand'), 'size': selected['item'].get('size'),
-                'source_provider': selected['item']['source_provider']}, 'quantity': selected['quantity'], 'candidates': candidates,
+                'source_provider': selected['item']['source_provider'],
+                'source_platform': selected['item'].get('source_platform'),
+                'upc': selected['item'].get('upc')}, 'quantity': selected['quantity'], 'candidates': candidates,
                 'recommended_product_id': (candidates[0].get('external_id') or candidates[0].get('id')) if candidates else None})
 
         checkout_id = 'co-' + __import__('uuid').uuid4().hex

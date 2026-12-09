@@ -105,6 +105,16 @@ class NorthforkCheckoutTests(unittest.TestCase):
         self.assertFalse(handoff['order_placed'])
         self.assertEqual(self.client.pushed[1:], ('63129', [('20653045', 2)]))
 
+    def test_resolve_preserves_source_upc_and_platform_for_review(self):
+        self.search['items'][0].update(upc='00001234567890', source_platform='Schnucks')
+        resolved = self.checkout.resolve(self.search, {
+            'store_id': '1727', 'store_provider': 'instacart',
+            'lines': [{'item_id': 'xbyte-milk', 'quantity': 1}],
+        })
+        source = resolved['lines'][0]['source_product']
+        self.assertEqual(source['upc'], '00001234567890')
+        self.assertEqual(source['source_platform'], 'Schnucks')
+
 
     def test_instacart_schnucks_is_supported_but_big_three_must_be_direct(self):
         self.assertEqual(self.checkout.discover_stores('63129')['stores'][0]['provider'], 'instacart')

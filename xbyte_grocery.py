@@ -402,6 +402,10 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
             available = availability is True or availability_text in ('true', 'instock', 'highlyinstock', 'in stock', 'available')
             unavailable = availability is False or availability_text in ('false', 'outofstock', 'out of stock', 'unavailable')
             upc = row.get('Upc')
+            if isinstance(upc, (str, int)) and not isinstance(upc, bool):
+                upc = str(upc).strip() or None
+            else:
+                upc = None
             result_items.append({
                 'id': item_id, 'name': name, 'brand': row.get('Brand'), 'size': size,
                 'price': float(price), 'currency': 'USD', 'query': query, 'retailer': retailer,

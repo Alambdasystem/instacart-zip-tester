@@ -1897,7 +1897,7 @@
           "Checkout"
         ],
         "summary": "Resolve selected X-Byte products against a Northfork store",
-        "description": "Requires a live X-Byte grocery search result and a Northfork-enabled store for the same retailer and ZIP. Select store_id and store_provider from /checkout/stores. Returns Northfork product candidates; it does not write a cart.",
+        "description": "Requires a live X-Byte grocery search result and a Northfork-enabled store for the same retailer and ZIP. Select store_id and store_provider from /checkout/stores. Returns Northfork product candidates; it does not write a cart. The response preserves source UPC and source_platform for review. Northfork candidates are ingredient-search suggestions; this route does not perform the documented barcode lookup or guarantee an exact UPC match.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1992,7 +1992,46 @@
                             "type": "string"
                           },
                           "source_product": {
-                            "type": "object"
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "brand": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "size": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "source_provider": {
+                                "type": "string",
+                                "enum": [
+                                  "xbyte",
+                                  "northfork"
+                                ]
+                              },
+                              "source_platform": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "Original catalog source when supplied."
+                              },
+                              "upc": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "Original source UPC string. It is retained for shopper review; it does not prove Northfork matched this barcode."
+                              }
+                            },
+                            "description": "Original selected search item identity. A source UPC is evidence for review, not confirmation that a Northfork candidate is an exact match."
                           },
                           "quantity": {
                             "type": "integer"
@@ -2986,7 +3025,29 @@
                 "type": "null"
               }
             ],
-            "description": "Raw X-Byte price_per_unit value when supplied (commonly for Instacart Schnucks). Preserve its source value and type; null means the feed did not provide one. It is separate from the item price."
+            "description": "Raw X-Byte price_per_unit value when supplied (commonly for Instacart Schnucks). Direct Schnucks may omit it. Preserve its source value and type; it is separate from item price and is not, by itself, a verified price basis or savings calculation."
+          },
+          "upc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Source UPC as a string; preserve leading zeroes. X-Byte direct Schnucks listings commonly provide UPC, while Instacart_Schnucks listings do not expose it. Missing UPC means the source did not provide one."
+          },
+          "source_platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original product-search source from X-Byte, such as Schnucks or Instacart_Schnucks. These are distinct catalogs even when they refer to the same retailer."
           }
         },
         "required": [
