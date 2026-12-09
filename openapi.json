@@ -3,7 +3,7 @@
   "info": {
     "title": "Alambda Grocery API",
     "version": "0.19.2",
-    "description": "Grocery workflow: ZIP store discovery combines X-Byte DL295 /store_discovery results with eligible Northfork store candidates. X-Byte records preserve source_platform so direct Schnucks and Instacart Schnucks remain distinct. Product search routes Walmart/Target to Northfork and selected Schnucks branches to X-Byte DL295 /product_details using header-only API-key authentication. Product results are filtered to the selected store ID and source_platform. X-Byte pagination is bounded and reports partial coverage when has_next_page remains true. Long basket labels may return explicitly tagged category-level candidates only when all meaningful requested qualifiers match; missing brand, flavor, type, or package-size qualifiers are excluded. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used. Store discovery calls X-Byte and Northfork concurrently and reports per-provider elapsed_ms. Separate restaurant discovery uses server-side X-Byte DL295 restaurant_list and restaurant_menu endpoints for Uber Eats and DoorDash; restaurant routes preserve the supplier response and explicitly do not verify branch location or delivery eligibility."
+    "description": "Grocery workflow: ZIP store discovery combines X-Byte DL295 /store_discovery results with eligible Northfork store candidates. X-Byte records preserve source_platform so direct Schnucks and Instacart Schnucks remain distinct. Product search routes Walmart/Target to Northfork and selected Schnucks branches to X-Byte DL295 /product_details using header-only API-key authentication. Product results are filtered to the selected store ID and source_platform. X-Byte product search follows has_next_page until false. If the provider or request deadline prevents reaching the final page, the response reports partial coverage and missing products are not confirmed unavailable. X-Byte results have no application-level page or 20-product cap. Long basket labels may return explicitly tagged category-level candidates only when all meaningful requested qualifiers match; missing brand, flavor, type, or package-size qualifiers are excluded. Northfork performs all checkout resolve and handoff operations. No FoodSpark-hosted endpoint, Instacart browser fallback, order placement, delivery eligibility, or on-shelf inventory claim is used. Store discovery calls X-Byte and Northfork concurrently and reports per-provider elapsed_ms. Separate restaurant discovery uses server-side X-Byte DL295 restaurant_list and restaurant_menu endpoints for Uber Eats and DoorDash; restaurant routes preserve the supplier response and explicitly do not verify branch location or delivery eligibility."
   },
   "servers": [
     {
@@ -87,7 +87,7 @@
             }
           },
           "502": {
-            "description": "Provider failure, including provider_timeout, provider_blocked, login_required, provider_quota, no_results, provider_context_changed or connector_error. No substitute provider/data is returned.",
+            "description": "Provider failure or interrupted search, including provider_timeout, search_incomplete, provider_unavailable, provider_quota, no_results, provider_context_changed or connector_error. Interrupted X-Byte pagination is never represented as a complete empty result; no substitute provider/data is returned.",
             "content": {
               "application/json": {
                 "schema": {
@@ -127,7 +127,7 @@
             }
           }
         },
-        "description": "Requires selected_store_id from GET /api/v1/stores. Walmart and Target use Northfork product search; Schnucks uses X-Byte DL295 /product_details with ZIP and keyword, then filters by selected store ID and source_platform. ZIP is sufficient. X-Byte keyword results paginate through has_next_page; bounded scans are marked incomplete. A basket label may return candidates tagged `query_match_type: category_fallback` when the title contains only a category-level match or an unrequested variant (for example, Plantain Bananas for a bananas query); these are not exact identity matches and require shopper review. A bounded scan is marked incomplete; missing products are not confirmed unavailable. No FoodSpark URL, Instacart browser fallback, or alternate supplier retry is used.",
+        "description": "Requires selected_store_id from GET /api/v1/stores. Walmart and Target use Northfork product search; Schnucks uses X-Byte DL295 /product_details with ZIP and keyword, then filters by selected store ID and source_platform. ZIP is sufficient. X-Byte keyword results paginate until has_next_page is false; a provider timeout or request deadline before that point is marked incomplete. The API does not cap X-Byte pages or matching products at 8 or 20. A basket label may return candidates tagged `query_match_type: category_fallback` when the title contains only a category-level match or an unrequested variant (for example, Plantain Bananas for a bananas query); these are not exact identity matches and require shopper review. An interrupted scan is marked incomplete; missing products are not confirmed unavailable. No FoodSpark URL, Instacart browser fallback, or alternate supplier retry is used.",
         "security": []
       }
     },
@@ -2969,6 +2969,24 @@
               "category_fallback"
             ],
             "description": "Whether the title contains all meaningful query terms or is only a category-level candidate. An unrequested product variant (for example, Plantain Bananas for a bananas query) is tagged category_fallback and requires shopper review; it is not an exact identity match."
+          },
+          "price_per_unit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Raw X-Byte price_per_unit value when supplied (commonly for Instacart Schnucks). Preserve its source value and type; null means the feed did not provide one. It is separate from the item price."
           }
         },
         "required": [
@@ -3180,7 +3198,7 @@
             }
           }
         ],
-        "description": "Requires a five-digit ZIP and selected_store_id returned by GET /api/v1/stores for that ZIP, plus one to sixty query strings. The retailer is derived from the selected store; any supplied retailer must match. Walmart and Target use Northfork; selected Schnucks stores use X-Byte DL295 /product_details with server-side X-API-Key authentication. Results are filtered by selected source platform and store ID. Product pages follow has_next_page up to the configured page bound, and incomplete coverage is explicitly reported; no provider fallback occurs. Query strings may contain spaces and are passed as complete terms; for example, use \"string cheese\" as one query. The selected Northfork route asks for up to 20 candidates per term, but Northfork may return fewer and provides no product-results continuation through this route.",
+        "description": "Requires a five-digit ZIP and selected_store_id returned by GET /api/v1/stores for that ZIP, plus one to sixty query strings. The retailer is derived from the selected store; any supplied retailer must match. Walmart and Target use Northfork; selected Schnucks stores use X-Byte DL295 /product_details with server-side X-API-Key authentication. Results are filtered by selected source platform and store ID. X-Byte product pages continue until has_next_page is false; there is no fixed page or 20-match cap. If a provider timeout or request deadline interrupts pagination, coverage is explicitly incomplete and missing products are not confirmed unavailable. No provider fallback occurs. Query strings may contain spaces and are passed as complete terms; for example, use \"string cheese\" as one query. The selected Northfork route asks for up to 20 candidates per term, but Northfork may return fewer and provides no product-results continuation through this route.",
         "additionalProperties": false,
         "allOf": [
           {
@@ -5836,6 +5854,38 @@
               "string",
               "null"
             ]
+          },
+          "provider": {
+            "type": "string",
+            "description": "Provider that supplied pagination diagnostics, such as xbyte."
+          },
+          "pages_scanned": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Actual number of product pages scanned across requested terms."
+          },
+          "pages_fetched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "page_cache_hits": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_records": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "coverage_complete": {
+            "type": "boolean",
+            "description": "Whether all requested X-Byte terms reached has_next_page=false."
+          },
+          "incomplete_queries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Queries whose X-Byte feed did not reach has_next_page=false."
           }
         },
         "description": "Optional browser collection evidence. X-Byte DL295 may return an empty diagnostics array. New diagnostic fields may be added without changing commerce DTOs."
@@ -5914,7 +5964,7 @@
           },
           "coverage_complete": {
             "type": "boolean",
-            "description": "True only when the selected provider confirms complete query coverage. Bounded X-Byte page scans may return false when has_next_page remains true."
+            "description": "True only when the selected provider confirms complete query coverage. For X-Byte, this means every requested term reached a page with has_next_page=false. A timeout or deadline before the final page returns incomplete coverage."
           },
           "selected_store": {
             "$ref": "#/components/schemas/SelectedStore"

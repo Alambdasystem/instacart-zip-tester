@@ -20,9 +20,6 @@ STORE_DISCOVERY_PATH = '/store_discovery'
 PRODUCT_DETAILS_PATH = '/product_details'
 MAX_RESPONSE_BYTES = 2_000_000
 REQUEST_TIMEOUT_SECONDS = 20
-# The supplied feed has no confirmed product filter. Keep the live scan bounded
-# and use a clearly labeled category fallback for long basket-line labels.
-MAX_SEARCH_PAGES = 8
 MAX_STORE_PAGES = 10
 PAGE_TTL_SECONDS = 300
 _PAGES = {}
@@ -87,7 +84,13 @@ def _request_page(path, params):
             raise XbyteError('provider_authentication_error', 'X-Byte rejected the configured API credential.', 502) from None
         code = 'provider_quota' if error.code in (402, 429) else 'provider_error'
         raise XbyteError(code, f'X-Byte returned HTTP {error.code}.', 429 if code == 'provider_quota' else 502) from None
-    except (TimeoutError, OSError, URLError):
+    except TimeoutError:
+        raise XbyteError('provider_timeout', 'X-Byte page request timed out before pagination completed.', 504) from None
+    except URLError as error:
+        if isinstance(getattr(error, 'reason', None), TimeoutError):
+            raise XbyteError('provider_timeout', 'X-Byte page request timed out before pagination completed.', 504) from None
+        raise XbyteError('provider_unavailable', 'X-Byte grocery feed could not be reached.', 502) from None
+    except OSError:
         raise XbyteError('provider_unavailable', 'X-Byte grocery feed could not be reached.', 502) from None
     except (ValueError, TypeError):
         raise XbyteError('invalid_response', 'X-Byte returned invalid JSON.') from None
@@ -327,16 +330,25 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
     hit_pages = fetched_pages = 0
     incomplete_queries = []
     total_records = 0
+    pages_scanned = 0
     for query in queries:
-        has_next = True
-        for page in range(1, MAX_SEARCH_PAGES + 1):
-            deadline.check()
+        page = 1
+        seen_products = set()
+        while True:
             try:
+                deadline.check()
                 payload, hit = _page(zip_code, chain, page, query)
+            except deadline.DeadlineExceeded:
+                incomplete_queries.append(query)
+                break
             except XbyteError as error:
+                if error.code == 'provider_timeout':
+                    incomplete_queries.append(query)
+                    break
                 raise ConnectorError(error.code, error.message) from None
             hit_pages += int(hit)
             fetched_pages += int(not hit)
+            pages_scanned += 1
             response = payload['response']
             has_next = bool(response.get('has_next_page'))
             total_records = max(total_records, int(response.get('total_records') or 0))
@@ -351,13 +363,20 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
                 if selected_platform and str(row.get('source_platform') or '').casefold() != str(selected_platform).casefold():
                     continue
                 match_mode = _match_mode(query, row)
-                if match_mode and len(found[query]) < 20:
-                    found[query].append((row, match_mode))
-                    used_category_fallback = used_category_fallback or match_mode == 'category_fallback'
+                if match_mode:
+                    product_key = (
+                        str(row.get('source_platform') or '').casefold(),
+                        str(row.get('store_id') or ''),
+                        str(row.get('product_id') or row.get('Product Id') or row.get('upc') or row.get('Upc') or ''),
+                    )
+                    if product_key not in seen_products:
+                        seen_products.add(product_key)
+                        found[query].append((row, match_mode))
+                        used_category_fallback = used_category_fallback or match_mode == 'category_fallback'
             if not has_next:
                 break
-        if has_next:
-            incomplete_queries.append(query)
+            page += 1
+        # An upstream timeout or request deadline is not evidence that the feed ended.
 
     result_items = []
     verified_branch = False
@@ -392,6 +411,7 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
                 'availability': 'in_stock' if available else 'out_of_stock' if unavailable else None,
                 'external_id': identifier, 'provider_location_id': store_id or None,
                 'upc': upc, 'source_unique_id': row.get('unique_id'),
+                'price_per_unit': row.get('price_per_unit'),
                 'last_updated': row.get('last_updated'),
                 'selected_store_id': selection_id or '', 'price_basis': 'unspecified',
                 'price_basis_verified': False, 'price_unit': None,
@@ -400,7 +420,7 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
             })
     complete = not incomplete_queries
     warning = None if complete else (
-        'X-Byte product search reached its page limit for some terms; '
+        'X-Byte pagination did not reach has_next_page=false for some terms; '
         'results are partial and missing products are not confirmed unavailable.'
     )
     if not result_items and not complete:
@@ -416,7 +436,7 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
         },
         'warnings': ([warning] if warning else []) + (['Some results matched the core product/category term only; review the product title, brand, flavor, and size before selecting.'] if used_category_fallback else []),
         'retailers': [{'id': retailer, 'name': (selected_store or {}).get('name', chain), 'products_returned': len(result_items)}],
-        'diagnostics': [{'provider': 'xbyte', 'pages_scanned': None if complete else MAX_SEARCH_PAGES,
+        'diagnostics': [{'provider': 'xbyte', 'pages_scanned': pages_scanned,
                          'pages_fetched': fetched_pages, 'page_cache_hits': hit_pages,
                          'total_records': total_records, 'coverage_complete': complete,
                          'incomplete_queries': incomplete_queries}],
