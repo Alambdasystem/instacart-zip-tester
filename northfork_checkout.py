@@ -17,6 +17,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import deadline
+from telemetry import emit
 
 BASE = 'https://api.northfork.se'
 MAX_RESPONSE_BYTES = 1_000_000
@@ -68,8 +69,19 @@ class NorthforkClient:
             data = json.dumps(body, ensure_ascii=False, allow_nan=False).encode('utf-8')
         method = 'POST' if body is not None else 'GET'
         request = Request(url, data=data, headers=headers, method=method)
+        started=time.monotonic()
+        ingredients=body.get('ingredients',[]) if isinstance(body,dict) else []
+        queries=[str(row.get('name')) for row in ingredients if isinstance(row,dict) and row.get('name')]
+        log_context={'provider':'northfork','method':method,'path':path,
+                     'zip':(params or {}).get('zip'), 'offset':(params or {}).get('offset'),
+                     'limit':(params or {}).get('limit'), 'queries':queries,
+                     'query_count':len(queries),'line_count':len(ingredients) if isinstance(ingredients,list) else 0,
+                     'request_bytes':len(data) if data else 0}
+        emit('provider_request',**log_context,status='started')
         remaining = min(REQUEST_TIMEOUT_SECONDS, deadline.remaining())
         if remaining <= 0:
+            emit('provider_error',**log_context,status='provider_timeout',upstream_status=504,
+                 duration_ms=round((time.monotonic()-started)*1000))
             raise CheckoutError('provider_timeout', 'Northfork request exceeded its time budget.', 504)
         opener = build_opener(_NoRedirect())
         try:
@@ -85,24 +97,65 @@ class NorthforkClient:
             try:
                 payload = json.loads(raw, parse_constant=lambda _: None)
             except (ValueError, TypeError):
+                emit('provider_error',**log_context,status='invalid_provider_response',upstream_status=status,
+                     duration_ms=round((time.monotonic()-started)*1000))
                 raise CheckoutError('invalid_provider_response', 'Northfork returned invalid JSON.', 502) from None
             if not isinstance(payload, dict):
+                emit('provider_error',**log_context,status='invalid_provider_response',upstream_status=status,
+                     duration_ms=round((time.monotonic()-started)*1000))
                 raise CheckoutError('invalid_provider_response', 'Northfork returned an invalid response.', 502)
+            response_data=payload.get('data')
+            product_rows=[]
+            if isinstance(response_data,list):
+                store_count=len(response_data)
+            else:
+                store_count=None
+                if isinstance(response_data,dict):
+                    for ingredient in response_data.get('ingredients',[]) if isinstance(response_data.get('ingredients'),list) else []:
+                        if isinstance(ingredient,dict) and isinstance(ingredient.get('products'),list):
+                            product_rows.extend(row for row in ingredient['products'] if isinstance(row,dict))
+            images=[row.get('image_url') for row in product_rows if row.get('image_url')]
+            image_hosts={}
+            for image in images:
+                try:
+                    host=urlsplit(str(image)).hostname
+                    if host:image_hosts[host]=image_hosts.get(host,0)+1
+                except ValueError:pass
+            response_fields={**log_context,'http_status':status,'status':'ok',
+                             'duration_ms':round((time.monotonic()-started)*1000),
+                             'item_count':len(product_rows),'image_count':len(images),
+                             'missing_image_count':max(0,len(product_rows)-len(images)),
+                             'image_hosts':image_hosts}
+            if store_count is not None:response_fields['store_count']=store_count
+            emit('provider_response',**response_fields)
             return payload
+        except CheckoutError as error:
+            emit('provider_error',**log_context,status=error.code,
+                 upstream_status=error.details.get('upstream_http_status'),
+                 duration_ms=round((time.monotonic()-started)*1000))
+            raise
         except HTTPError as error:
             status = error.code
             location = error.headers.get('Location') if error.headers else None
             error.close()
             if path == '/api/carts/push' and status in (301, 302, 303, 307, 308):
+                emit('provider_response',**log_context,status='handoff_redirect',http_status=status,
+                     duration_ms=round((time.monotonic()-started)*1000))
                 return {'handoff_status': status, 'location': location}
+            emit('provider_error',**log_context,status='northfork_error',upstream_status=status,
+                 duration_ms=round((time.monotonic()-started)*1000))
             if status in (401, 403):
                 raise CheckoutError('provider_authentication_failed', 'Northfork rejected its configured access.', 502) from None
             if status in (402, 429):
                 raise CheckoutError('provider_quota', 'Northfork rejected the request because of usage limits.', 429) from None
             raise CheckoutError('northfork_error', 'Northfork rejected the checkout request.', 502, {'upstream_http_status': status}) from None
         except (TimeoutError, socket.timeout):
+            emit('provider_error',**log_context,status='provider_timeout',upstream_status=504,
+                 duration_ms=round((time.monotonic()-started)*1000))
             raise CheckoutError('provider_timeout', 'Northfork timed out during checkout.', 504) from None
         except URLError:
+            emit('provider_error',**log_context,status='provider_unavailable',upstream_status=502,
+                 duration_ms=round((time.monotonic()-started)*1000))
             raise CheckoutError('provider_unavailable', 'Northfork could not be reached.', 502) from None
 
     def stores(self, zip_code):

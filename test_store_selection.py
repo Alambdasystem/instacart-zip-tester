@@ -261,3 +261,28 @@ class StoreSelectionTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 thread.join(timeout=2)
+
+    def test_northfork_logs_raw_candidates_and_api_eligible_matches(self):
+        import store_selection
+        rows=[]
+        store={'identifier':'1509','provider':'walmart','retailer_key':'walmart',
+               'name':'Walmart Supercenter','selection_id':'northfork:walmart:1509',
+               'product_provider':'northfork'}
+        set_location(normalize_location({'zip':'63131','selected_store_id':store['selection_id']}))
+        self.addCleanup(set_location,None)
+        self.client.resolve.return_value={'data':{'store':{'identifier':'1509','provider':'walmart'},
+            'ingredients':[{'name':'milk','products':[
+                {'item_id':'w-1','external_id':'sku-1','name':'Whole Milk','brand':'Great Value',
+                 'price':399,'currency_code':'USD','size':128,'unit_of_size':'fl oz',
+                 'in_stock':True,'image_url':'https://cdn.example.test/milk.jpg?token=secret',
+                 'pdp_url':'https://walmart.example.test/product/1'},
+                {'item_id':'w-2','external_id':'sku-2','name':'Out of Stock Milk',
+                 'price':399,'currency_code':'USD','in_stock':False,'image_url':None}]}]}}
+        with patch.object(self.stores,'selected',return_value=store), \
+             patch.object(store_selection,'emit',side_effect=lambda event,**fields:rows.append((event,fields))):
+            result=self.stores.search('63131',['milk'],'walmart',False,Mock())
+        summary=next(fields for event,fields in rows if event=='provider_query_result')
+        self.assertEqual((summary['raw_record_count'],summary['matched_count'],summary['filtered_count']),(2,1,1))
+        self.assertEqual(summary['image_count'],1)
+        self.assertEqual(len(result['items']),1)
+        self.assertEqual(result['items'][0]['name'],'Whole Milk')

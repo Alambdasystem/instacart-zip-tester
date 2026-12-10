@@ -11,6 +11,7 @@ from location_context import normalize_location, set_location, context_id, curre
 from work_coordinator import PriorityLock
 from decimal import Decimal
 import hashlib, json, os, re, threading, time, uuid
+from collections import Counter
 from urllib.parse import urlsplit, parse_qs
 from ingestion import Catalog, Ingestor
 from provider_comparison import Comparison
@@ -49,6 +50,15 @@ COMPARISON = Comparison(CATALOG,CACHE,LOCK,lambda *a: None)
 PROVIDER_TESTS = ProviderTests(Path(CATALOG.path).parent/'provider-test-budget.sqlite3')
 CHECKOUTS = CheckoutSessions()
 STORES = StoreSelection()
+
+def _log_safe_url(value):
+    if not isinstance(value,str) or not value:return None
+    try:
+        parsed=urlsplit(value)
+        if parsed.scheme not in ('http','https') or not parsed.hostname:return None
+        host=parsed.hostname+((':'+str(parsed.port)) if parsed.port else '')
+        return f'{parsed.scheme}://{host}{parsed.path[:1000]}'
+    except ValueError:return None
 
 def validate(data):
     if not isinstance(data, dict): raise ValueError('Expected a JSON object.')
@@ -93,24 +103,120 @@ class Handler(BaseHTTPRequestHandler):
         token=REQUEST_ID.set(uuid.uuid4().hex)
         budget=deadline.begin(120)
         self.request_started=time.monotonic()
+        self.request_logged=False
+        self.log_context={}
         try:return super().handle_one_request()
         finally:
             deadline.reset(budget);REQUEST_ID.reset(token)
+    def _record_api_request(self, values=None):
+        values=values if isinstance(values,dict) else {}
+        route=urlsplit(getattr(self,'path','/'))
+        context={'method':getattr(self,'command',''),'path':route.path}
+        for key in ('zip','postal_code','selected_store_id','store_id','retailer','mode','app_mode',
+                    'search_mode','browse_mode','flow','department','category','provider','page',
+                    'offset','limit','search_id','checkout_id'):
+            value=values.get(key)
+            if value is not None and not isinstance(value,(dict,list)):
+                context['zip' if key=='postal_code' else key]=value
+        location=values.get('location')
+        if isinstance(location,dict) and not context.get('zip'):
+            context['zip']=location.get('postal_code')
+        query_values=values.get('queries')
+        if not isinstance(query_values,(list,tuple)):
+            query=values.get('query') or values.get('keyword')
+            query_values=[query] if query else []
+        context['queries']=list(query_values)
+        context['query_count']=len(query_values)
+        providers=values.get('providers')
+        if isinstance(providers,(list,tuple)):
+            context['providers']=list(providers)
+        lines=values.get('lines')
+        if isinstance(lines,list):context['line_count']=len(lines)
+        item_ids=values.get('item_ids')
+        if isinstance(item_ids,list):context['item_ids']=item_ids
+        context['input_fields']=sorted(str(k) for k in values.keys())[:80]
+        self.log_context=context
+        if not self.request_logged:
+            emit('api_request',**context,request_bytes=getattr(self,'request_body_bytes',None))
+            self.request_logged=True
+        return context
+    def _response_log_fields(self,data):
+        if not isinstance(data,dict):return {}
+        fields={}
+        nested=data.get('result') if isinstance(data.get('result'),dict) else {}
+        items=data.get('items') if isinstance(data.get('items'),list) else nested.get('items')
+        if isinstance(items,list):
+            fields['item_count']=len(items)
+            images=[]
+            hosts=Counter()
+            providers=set()
+            for item in items:
+                if not isinstance(item,dict):continue
+                image=item.get('image_url') or item.get('product_image') or item.get('image')
+                if image:
+                    images.append(image)
+                    try:
+                        host=urlsplit(str(image)).hostname
+                        if host:hosts[host]+=1
+                    except ValueError:pass
+                source=item.get('source_provider') or item.get('provider')
+                if source:providers.add(str(source))
+            fields.update(image_count=len(images),missing_image_count=max(0,len(items)-len(images)),image_hosts=dict(hosts))
+            if providers:fields['source_providers']=sorted(providers)
+        stores=data.get('stores')
+        if isinstance(stores,list):fields['store_count']=len(stores)
+        if isinstance(data.get('missing_queries'),list):fields['missing_queries']=data['missing_queries']
+        cache=data.get('cache')
+        if isinstance(cache,dict):
+            fields['cache_hit']=cache.get('hit')
+            sources=cache.get('sources')
+            if isinstance(sources,list):fields['cache_sources']=sources
+        if 'coverage_complete' in data:fields['coverage_complete']=bool(data['coverage_complete'])
+        return fields
+    def _log_api_products(self,data):
+        if not isinstance(data,dict):return
+        nested=data.get('result') if isinstance(data.get('result'),dict) else {}
+        items=data.get('items') if isinstance(data.get('items'),list) else nested.get('items')
+        if not isinstance(items,list):return
+        for index,item in enumerate(items):
+            if not isinstance(item,dict):continue
+            image=item.get('image_url') or item.get('product_image') or item.get('image')
+            product_url=item.get('url') or item.get('product_url')
+            image_host=None
+            if image:
+                try:image_host=urlsplit(str(image)).hostname
+                except ValueError:pass
+            fields={**self.log_context,'result_index':index,
+                    'product_id':item.get('id') or item.get('product_id'),
+                    'product_name':item.get('name') or item.get('title'),
+                    'search_query':item.get('query'),
+                    'retailer':item.get('retailer') or self.log_context.get('retailer'),
+                    'source_provider':item.get('source_provider') or item.get('provider'),
+                    'image_present':bool(image),'image_host':image_host,'image_url':_log_safe_url(image),
+                    'product_url':_log_safe_url(product_url),'price':item.get('price'),'size':item.get('size'),
+                    'brand':item.get('brand'),'currency':item.get('currency')}
+            emit('api_product',**fields)
     def send(self,code,data):
-        emit('api_response',method=getattr(self,'command',''),path=urlsplit(self.path).path,http_status=code,status=data.get('status',data.get('error','ok')),duration_ms=round((time.monotonic()-getattr(self,'request_started',time.monotonic()))*1000))
-        raw=json.dumps(data).encode(); self.send_response(code); self.send_header('Content-Type','application/json'); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Request-ID',REQUEST_ID.get() or uuid.uuid4().hex); self.end_headers();
+        if not getattr(self,'request_logged',False):self._record_api_request()
+        fields={**self.log_context,**self._response_log_fields(data),
+                'http_status':code,'status':data.get('status',data.get('error','ok')),
+                'duration_ms':round((time.monotonic()-getattr(self,'request_started',time.monotonic()))*1000)}
+        raw=json.dumps(data).encode();fields['response_bytes']=len(raw)
+        emit('api_response',**fields)
+        self._log_api_products(data)
+        self.send_response(code); self.send_header('Content-Type','application/json'); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Request-ID',REQUEST_ID.get() or uuid.uuid4().hex); self.end_headers();
         try:self.wfile.write(raw)
         except (BrokenPipeError,ConnectionResetError):emit('client_disconnected',status='response_abandoned')
     def do_GET(self):
         route=urlsplit(self.path)
+        params=parse_qs(route.query)
+        self._record_api_request({k:(v if len(v)>1 else v[0]) for k,v in params.items()})
         if route.path == '/api/v1/restaurants/search':
-            params=parse_qs(route.query)
             try:
                 result=restaurant_search(params.get('provider',[''])[0],params.get('keyword',[''])[0],params.get('zip',[''])[0],params.get('page',['1'])[0])
                 return self.send(200,result)
             except RestaurantAPIError as e:return self.send(e.http_status,{'error':e.code,'message':e.message,**({'upstream_status':e.upstream_status} if e.upstream_status else {}),**({'upstream_message':e.upstream_message} if e.upstream_message else {}),**({'upstream_request_id':e.upstream_request_id} if e.upstream_request_id else {})})
         if route.path == '/api/v1/restaurants/menu':
-            params=parse_qs(route.query)
             try:
                 result=restaurant_menu(params.get('provider',[''])[0],params.get('restaurant_url',[''])[0])
                 return self.send(200,result)
@@ -183,8 +289,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             size=int(self.headers.get('Content-Length','0'))
             if not 0<size<=MAX_REQUEST_BODY_BYTES: raise ValueError(f'Request body must be 1–{MAX_REQUEST_BODY_BYTES} bytes.')
+            self.request_body_bytes=size
             data=json.loads(self.rfile.read(size))
             if not isinstance(data,dict): raise ValueError('Expected a JSON object.')
+            self._record_api_request(data)
             if self.path in ('/api/v1/provider-tests/search','/api/v1/provider-tests/compare'):
                 selected = data.get('provider') if self.path.endswith('/search') else None
                 suppliers = data.get('providers', []) if self.path.endswith('/compare') else []
@@ -324,6 +432,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path!='/api/v1/search': return self.send(404,{'error':'not_found'})
             if 'providers' in data:return self.send(422,{'error':'invalid_request','message':'Use /api/v1/compare to select providers.'})
             z,qs,store,flag=validate(data)
+            selected_store_id=data.get('selected_store_id')
+            self.log_context.update(zip=z,queries=qs,query_count=len(qs),
+                                    selected_store_id=selected_store_id,retailer=store,
+                                    provider=selected_store_id.split(':',1)[0],mode=data.get('mode','auto'))
             if len(RATE)>1000: RATE.clear()
             client=hashlib.sha256(self.client_address[0].encode()).hexdigest()
             RATE[client]=[t for t in RATE.get(client,[]) if now-t<60]
@@ -343,14 +455,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,payload)
             except ConnectorError as e:
                 # A selected-store X-Byte or Northfork failure is surfaced as-is.
-                emit('search_failed',status=e.status)
+                emit('search_failed',**self.log_context,status=e.status,error_code=e.status)
                 code=429 if e.status in ('busy','rate_limited') else 422 if e.status in ('location_required','location_unsupported') else 409 if e.status=='cancelled' else 502
                 return self.send(code,{'status':e.status,'error':e.status,'message':e.message,'items':[],'location':{'requested_zip':z,'verified':False}})
             except deadline.DeadlineExceeded:
-                emit('search_failed',status='provider_timeout')
+                emit('search_failed',**self.log_context,status='provider_timeout',error_code='provider_timeout')
                 return self.send(502,{'status':'provider_timeout','error':'provider_timeout','message':'Search reached the request time limit.','items':[],'location':{'requested_zip':z,'verified':False}})
             except Exception as e:
-                emit('search_failed',error_type=type(e).__name__)
+                emit('search_failed',**self.log_context,status='connector_error',error_type=type(e).__name__)
                 return self.send(502,{'status':'connector_error','message':'The selected grocery provider failed. No product results were substituted.','items':[]})
         except cancellation.CancelledError:return self.send(409,{'status':'cancelled','message':'Search cancelled.'})
         except deadline.DeadlineExceeded:return self.send(502,{'status':'provider_timeout','error':'provider_timeout','message':'Request reached its time limit.'})

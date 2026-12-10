@@ -298,7 +298,9 @@ def search_browser(zip_code, queries, retailer='', allow_unverified=False):
         raise ConnectorError('connector_unavailable','Browser dependencies are not installed on this instance.')
     items=[];warnings=[];locations=[];diagnostics=[];retailers={}
     started=time.monotonic()
-    emit('search_started',provider='instacart',query_count=len(queries))
+    emit('search_started',provider='instacart',zip=zip_code,queries=queries,
+         query_count=len(queries),retailer=retailer or None,
+         selected_store_id=current_location(zip_code).get('selected_store_id'))
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True,timeout=bounded_ms(30000),args=['--disable-dev-shm-usage'])
 
@@ -400,5 +402,10 @@ def search_browser(zip_code, queries, retailer='', allow_unverified=False):
             emit('search_failed',provider='instacart',stage=stage,status=e.status,duration_ms=round((time.monotonic()-started)*1000))
             raise
         finally:
-            emit('search_finished',provider='instacart',duration_ms=round((time.monotonic()-started)*1000),item_count=len(items))
+            images=[i.get('image_url') for i in items if i.get('image_url')]
+            emit('search_finished',provider='instacart',zip=zip_code,queries=queries,
+                 query_count=len(queries),retailer=retailer or None,
+                 selected_store_id=current_location(zip_code).get('selected_store_id'),
+                 duration_ms=round((time.monotonic()-started)*1000),item_count=len(items),
+                 image_count=len(images),missing_image_count=max(0,len(items)-len(images)))
             context.close();browser.close()
