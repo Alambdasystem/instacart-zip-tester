@@ -89,7 +89,8 @@ class CorrectionTests(unittest.TestCase):
         from telemetry import emit,REQUEST_ID
         out=io.StringIO();token=REQUEST_ID.set('test-request')
         try:
-            with contextlib.redirect_stdout(out):emit('search_failed',stage='opening provider search',address='private address',query='private query',api_key='secret')
+            with contextlib.redirect_stdout(out):emit('search_failed',stage='opening provider search',zip='63131',queries=['milk','produce'],address='private address',query='private query',api_key='secret')
         finally:REQUEST_ID.reset(token)
         row=json.loads(out.getvalue());self.assertEqual(row['request_id'],'test-request')
+        self.assertEqual(row['zip'],'63131');self.assertEqual(row['queries'],['milk','produce'])
         self.assertNotIn('private',out.getvalue());self.assertNotIn('secret',out.getvalue())

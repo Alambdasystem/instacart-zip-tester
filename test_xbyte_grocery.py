@@ -262,6 +262,27 @@ class XbyteGroceryTests(unittest.TestCase):
         self.assertEqual(raised.exception.http_status, 404)
         self.assertNotIn('secret', str(raised.exception))
 
+    def test_provider_http_error_log_keeps_status_and_reason_but_not_credentials_or_url(self):
+        import io
+        from urllib.error import HTTPError
+        from telemetry import REQUEST_ID
+        body=json.dumps({'request_log':{'requests_url':'https://example/?apikey=secret'},
+                         'response':[{'error':'Invalid product query'}]}).encode()
+        error=HTTPError('https://dl295.xbyteapi.com/product_details?keyword=milk',400,
+                        'Bad Request',{},io.BytesIO(body))
+        rows=[]
+        with patch.dict(os.environ,{'XBYTE_API_KEY':'secret'},clear=True), \
+             patch.object(xbyte,'urlopen',side_effect=error), \
+             patch.object(xbyte,'emit',side_effect=lambda event,**fields:rows.append((event,fields))):
+            with self.assertRaises(xbyte.XbyteError):xbyte._page('63131','Schnucks',1,'milk')
+        failure=next(fields for event,fields in rows if event=='provider_error')
+        self.assertEqual(failure['upstream_status'],400)
+        self.assertIn('invalid product query',failure['provider_error'])
+        self.assertEqual(failure['queries'],['milk'])
+        serialized=json.dumps(rows)
+        self.assertNotIn('secret',serialized)
+        self.assertNotIn('requests_url',serialized)
+
 
 if __name__ == '__main__':
     unittest.main()

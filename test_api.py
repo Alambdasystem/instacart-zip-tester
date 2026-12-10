@@ -47,8 +47,45 @@ class MiddlewareTests(unittest.TestCase):
         with patch.object(api,'emit',side_effect=lambda event,**fields:rows.append((REQUEST_ID.get(),fields))):
             with urlopen(self.url+'/ready') as r:
                 request_id=r.headers['X-Request-ID'];self.assertEqual(r.status,200)
-        self.assertEqual(rows[0][0],request_id)
-        self.assertEqual(rows[0][1]['http_status'],200)
+        response=next(fields for _,fields in rows if fields.get('http_status')==200)
+        self.assertEqual(next(row_id for row_id,fields in rows if fields is response),request_id)
+        self.assertEqual(response['method'],'GET')
+        self.assertEqual(response['path'],'/ready')
+
+    def test_search_logs_request_result_counts_and_sanitized_image_urls(self):
+        from telemetry import REQUEST_ID
+        rows=[]
+        image='https://cdn.example.test/items/water.jpg?signature=secret-token'
+        payload={'status':'ok','items':[{'id':'water-1','name':'Sparkling Water',
+            'query':'sparkling water','retailer':'walmart','source_provider':'northfork',
+            'image_url':image,'url':'https://walmart.example.test/product/1?tracking=secret',
+            'price':4.99,'size':'12 ct'}], 'missing_queries':[],
+            'cache':{'hit':False,'sources':['live']},'coverage_complete':True}
+        meta={'hit':False,'age_seconds':0,'expires_in':120,'sources':['live']}
+        with patch.object(api,'emit',side_effect=lambda event,**fields:rows.append((REQUEST_ID.get(),event,fields))), \
+             patch.object(api.SEARCH,'resolve',return_value=([(payload,meta)],[],['sparkling water'],[])), \
+             patch.object(api,'merge_parts',return_value=(payload,meta)):
+            status,data=self.post('/api/v1/search',{'location':{'postal_code':'63131',
+                'address':{'line1':'123 Private Street','city':'St. Louis','region':'MO'}},
+                'selected_store_id':'northfork:walmart:1177','queries':['sparkling water'],'mode':'refresh'})
+        self.assertEqual(status,200)
+        request=next(fields for _,event,fields in rows if event=='api_request')
+        response=next(fields for _,event,fields in rows if event=='api_response')
+        product=next(fields for _,event,fields in rows if event=='api_product')
+        self.assertEqual(request['selected_store_id'],'northfork:walmart:1177')
+        self.assertEqual(request['queries'],['sparkling water'])
+        self.assertEqual(response['item_count'],1)
+        self.assertEqual(response['image_count'],1)
+        self.assertEqual(response['image_hosts'],{'cdn.example.test':1})
+        self.assertEqual(product['image_url'],'https://cdn.example.test/items/water.jpg')
+        self.assertEqual(product['product_url'],'https://walmart.example.test/product/1')
+        self.assertTrue(rows)
+        request_id=rows[0][0]
+        self.assertTrue(all(row_id==request_id for row_id,_,_ in rows))
+        serialized=json.dumps(rows)
+        self.assertNotIn('Private Street',serialized)
+        self.assertNotIn('secret-token',serialized)
+        self.assertNotIn('tracking=secret',serialized)
     def test_selected_store_search_accepts_sixty_queries_and_forwards_all(self):
         queries=[f'item {i}' for i in range(60)]
         with patch.object(api.SEARCH,'resolve',return_value=([],0,0,queries)) as resolve:

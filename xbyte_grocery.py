@@ -5,6 +5,7 @@ import os
 import re
 import threading
 import time
+from collections import Counter
 from decimal import Decimal, InvalidOperation
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -14,6 +15,7 @@ import deadline
 from connector import ConnectorError
 from location_context import current_location
 from provider_session import request_context_id
+from telemetry import emit
 
 BASE_URL = 'https://dl295.xbyteapi.com'
 STORE_DISCOVERY_PATH = '/store_discovery'
@@ -47,11 +49,30 @@ def _request_page(path, params):
     key = api_key()
     if not key:
         raise XbyteError('not_configured', 'X-Byte grocery access is not configured.', 503)
+    started=time.monotonic()
+    query=params.get('keyword')
+    page_context={'provider':'xbyte','path':path,'zip':str(params.get('zipcode') or ''),
+                  'queries':[str(query)] if query else [],'query_count':1 if query else 0,
+                  'page':params.get('page')}
     cache_key = (path, tuple(sorted((str(k), str(v)) for k, v in params.items())))
     now = time.monotonic()
     with _LOCK:
         cached = _PAGES.get(cache_key)
         if cached and now - cached[0] < PAGE_TTL_SECONDS:
+            rows=_rows(cached[1])
+            images=[row.get('product_image') or row.get('Product Image') for row in rows if isinstance(row,dict)]
+            hosts=Counter()
+            for image in images:
+                if image:
+                    try:
+                        from urllib.parse import urlsplit
+                        host=urlsplit(str(image)).hostname
+                        if host:hosts[host]+=1
+                    except ValueError:pass
+            emit('provider_page',**page_context,status='cache_hit',http_status=200,
+                 upstream_cache_hit=True,duration_ms=round((time.monotonic()-started)*1000),
+                 item_count=len(rows),image_count=sum(bool(x) for x in images),
+                 missing_image_count=max(0,len(rows)-sum(bool(x) for x in images)),image_hosts=dict(hosts))
             return cached[1], True
     request = Request(BASE_URL + path + '?' + urlencode(params), headers={
         'Accept': 'application/json', 'X-API-Key': key,
@@ -59,8 +80,11 @@ def _request_page(path, params):
     timeout = min(REQUEST_TIMEOUT_SECONDS, deadline.remaining())
     if timeout <= 0:
         raise XbyteError('provider_timeout', 'X-Byte search exceeded its time budget.', 504)
+    emit('provider_request',**page_context,status='started',upstream_cache_hit=False)
+    http_status=None
     try:
         with urlopen(request, timeout=timeout) as response:
+            http_status=getattr(response,'status',None)
             raw = response.read(MAX_RESPONSE_BYTES + 1)
             if len(raw) > MAX_RESPONSE_BYTES:
                 raise XbyteError('invalid_response', 'X-Byte response exceeded the size limit.')
@@ -77,22 +101,40 @@ def _request_page(path, params):
         except (ValueError, TypeError):
             message = ''
         if error.code == 400 and 'no records found for zipcode' in message:
+            emit('provider_error',**page_context,status='store_not_found',upstream_status=error.code,
+                 provider_error=message or None,duration_ms=round((time.monotonic()-started)*1000))
             raise XbyteError('store_not_found', 'X-Byte has no grocery records for this retailer and ZIP.', 404) from None
         if error.code == 400 and 'invalid chain' in message:
+            emit('provider_error',**page_context,status='unsupported_retailer',upstream_status=error.code,
+                 provider_error=message or None,duration_ms=round((time.monotonic()-started)*1000))
             raise XbyteError('unsupported_retailer', 'X-Byte does not support this retailer chain.', 422) from None
         if error.code == 401:
+            emit('provider_error',**page_context,status='provider_authentication_error',upstream_status=error.code,
+                 provider_error=message or None,duration_ms=round((time.monotonic()-started)*1000))
             raise XbyteError('provider_authentication_error', 'X-Byte rejected the configured API credential.', 502) from None
         code = 'provider_quota' if error.code in (402, 429) else 'provider_error'
+        emit('provider_error',**page_context,status=code,upstream_status=error.code,
+             provider_error=message or None,duration_ms=round((time.monotonic()-started)*1000))
         raise XbyteError(code, f'X-Byte returned HTTP {error.code}.', 429 if code == 'provider_quota' else 502) from None
     except TimeoutError:
+        emit('provider_error',**page_context,status='provider_timeout',upstream_status=504,
+             duration_ms=round((time.monotonic()-started)*1000))
         raise XbyteError('provider_timeout', 'X-Byte page request timed out before pagination completed.', 504) from None
     except URLError as error:
         if isinstance(getattr(error, 'reason', None), TimeoutError):
+            emit('provider_error',**page_context,status='provider_timeout',upstream_status=504,
+                 duration_ms=round((time.monotonic()-started)*1000))
             raise XbyteError('provider_timeout', 'X-Byte page request timed out before pagination completed.', 504) from None
+        emit('provider_error',**page_context,status='provider_unavailable',
+             provider_error=type(getattr(error,'reason',None)).__name__,duration_ms=round((time.monotonic()-started)*1000))
         raise XbyteError('provider_unavailable', 'X-Byte grocery feed could not be reached.', 502) from None
     except OSError:
+        emit('provider_error',**page_context,status='provider_unavailable',
+             duration_ms=round((time.monotonic()-started)*1000))
         raise XbyteError('provider_unavailable', 'X-Byte grocery feed could not be reached.', 502) from None
     except (ValueError, TypeError):
+        emit('provider_error',**page_context,status='invalid_response',upstream_status=http_status,
+             duration_ms=round((time.monotonic()-started)*1000))
         raise XbyteError('invalid_response', 'X-Byte returned invalid JSON.') from None
     response = payload.get('response') if isinstance(payload, dict) else None
     rows = response.get('results') if isinstance(response, dict) else None
@@ -100,7 +142,23 @@ def _request_page(path, params):
     if status_code is None and isinstance(payload, dict) and isinstance(payload.get('request_log'), dict):
         status_code = payload['request_log'].get('status')
     if (not isinstance(response, dict) or not isinstance(rows, list) or str(status_code) != '200'):
+        emit('provider_error',**page_context,status='invalid_response',upstream_status=http_status,
+             provider_error='Invalid response shape or provider status code.',
+             duration_ms=round((time.monotonic()-started)*1000))
         raise XbyteError('invalid_response', 'X-Byte did not return a valid grocery page.')
+    images=[row.get('product_image') or row.get('Product Image') for row in rows if isinstance(row,dict)]
+    hosts=Counter()
+    for image in images:
+        if image:
+            try:
+                from urllib.parse import urlsplit
+                host=urlsplit(str(image)).hostname
+                if host:hosts[host]+=1
+            except ValueError:pass
+    emit('provider_page',**page_context,status='ok',http_status=http_status or 200,
+         upstream_cache_hit=False,duration_ms=round((time.monotonic()-started)*1000),
+         item_count=len(rows),image_count=sum(bool(x) for x in images),
+         missing_image_count=max(0,len(rows)-sum(bool(x) for x in images)),image_hosts=dict(hosts))
     with _LOCK:
         _PAGES[cache_key] = (now, payload)
         for old_key, entry in list(_PAGES.items()):
@@ -334,6 +392,13 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
     for query in queries:
         page = 1
         seen_products = set()
+        query_raw_records=0
+        location_match_count=0
+        store_match_count=0
+        rejected_location_count=0
+        rejected_store_count=0
+        query_page_count=0
+        query_total_records=0
         while True:
             try:
                 deadline.check()
@@ -349,19 +414,28 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
             hit_pages += int(hit)
             fetched_pages += int(not hit)
             pages_scanned += 1
+            query_page_count += 1
             response = payload['response']
             has_next = bool(response.get('has_next_page'))
-            total_records = max(total_records, int(response.get('total_records') or 0))
-            for raw_row in _rows(payload):
+            query_total_records=max(query_total_records,int(response.get('total_records') or 0))
+            total_records = max(total_records, query_total_records)
+            rows=_rows(payload)
+            query_raw_records+=len(rows)
+            for raw_row in rows:
                 if not isinstance(raw_row, dict):
                     continue
                 row = _normalize_product_row(raw_row)
                 if str(row.get('zipcode') or '') != zip_code:
+                    rejected_location_count+=1
                     continue
+                location_match_count+=1
                 if selected_branch and str(row.get('store_id') or '') != selected_branch:
+                    rejected_store_count+=1
                     continue
                 if selected_platform and str(row.get('source_platform') or '').casefold() != str(selected_platform).casefold():
+                    rejected_store_count+=1
                     continue
+                store_match_count+=1
                 match_mode = _match_mode(query, row)
                 if match_mode:
                     product_key = (
@@ -377,6 +451,18 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
                 break
             page += 1
         # An upstream timeout or request deadline is not evidence that the feed ended.
+        query_items=[pair[0] for pair in found[query]]
+        query_images=[row.get('Product Image') for row in query_items if row.get('Product Image')]
+        emit('provider_query_result',provider='xbyte',zip=zip_code,
+             selected_store_id=selection_id,retailer=retailer,queries=[query],query_count=1,
+             page_count=query_page_count,raw_record_count=query_raw_records,
+             total_records=query_total_records,location_match_count=location_match_count,
+             store_match_count=store_match_count,rejected_location_count=rejected_location_count,
+             rejected_store_count=rejected_store_count,matched_count=len(query_items),
+             filtered_count=max(0,query_raw_records-len(query_items)),
+             image_count=len(query_images),missing_image_count=max(0,len(query_items)-len(query_images)),
+             pagination_complete=query not in incomplete_queries,
+             status='partial' if query in incomplete_queries else 'ok')
 
     result_items = []
     verified_branch = False

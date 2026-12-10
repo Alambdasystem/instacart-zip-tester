@@ -12,6 +12,7 @@ from connector import ConnectorError
 from location_context import current_location
 from northfork_checkout import CheckoutError, NorthforkClient, normalize_store, safe_store
 from provider_session import request_context_id
+from telemetry import emit
 from xbyte_grocery import XbyteError, api_key as xbyte_api_key, chain_name, discover_stores
 
 NORTHFORK_SEARCH_RETAILERS = frozenset({'walmart', 'target'})
@@ -166,11 +167,21 @@ class StoreSelection:
         for query, ingredient in zip(queries, ingredients):
             if not isinstance(ingredient, dict) or not isinstance(ingredient.get('products'), list):
                 raise ConnectorError('connector_error', 'Northfork returned invalid product candidates.')
+            candidates=ingredient['products']
+            before=len(items)
             for product in ingredient['products']:
                 if not isinstance(product, dict):
                     continue
                 external_id = product.get('item_id') if store['provider'] == 'walmart' else None
                 external_id = external_id or product.get('external_id')
+                emit('provider_product',provider='northfork',zip=zip_code,
+                     selected_store_id=store['selection_id'],search_query=query,
+                     product_id=external_id,product_name=product.get('name'),
+                     brand=product.get('brand'),size=' '.join(str(product[k]) for k in ('size','unit_of_size') if product.get(k) is not None),
+                     price=product.get('price'),currency=product.get('currency_code'),
+                     in_stock=product.get('in_stock'),availability=product.get('availability'),
+                     image_present=bool(product.get('image_url')),image_url=product.get('image_url'),
+                     product_url=product.get('pdp_url'))
                 if not external_id or not product.get('name') or product.get('in_stock') is not True:
                     continue
                 raw_price = product.get('price')
@@ -193,6 +204,14 @@ class StoreSelection:
                     'url': product.get('pdp_url'), 'availability': 'in_stock',
                     'price_basis': 'per_item' if unit == 'pce' else 'unspecified',
                     'price_basis_verified': unit == 'pce', 'price_unit': 'item' if unit == 'pce' else None}
+            accepted=len(items)-before
+            images=[product.get('image_url') for product in candidates if isinstance(product,dict) and product.get('image_url')]
+            emit('provider_query_result',provider='northfork',zip=zip_code,
+                 selected_store_id=store['selection_id'],retailer=store['retailer_key'],
+                 queries=[query],query_count=1,raw_record_count=len(candidates),
+                 matched_count=accepted,filtered_count=max(0,len(candidates)-accepted),
+                 image_count=len(images),missing_image_count=max(0,len(candidates)-len(images)),
+                 status='ok')
         return {'items': list(items.values()), 'source_provider': 'northfork',
             'location': {'requested_zip': zip_code, 'observed_zip': None, 'verified': False,
                          'context_id': request_context_id(location), 'store_branch_verified': True,
