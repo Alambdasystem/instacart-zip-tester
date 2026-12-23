@@ -5,17 +5,30 @@ import test_xbyte_grocery as fixture
 from location_context import normalize_location,set_location,current_location
 
 class PageTests(unittest.TestCase):
+    def test_foreground_api_yields_ingestion_without_waiting_for_browser(self):
+        from work_coordinator import PriorityLock
+        lock=PriorityLock()
+        self.assertTrue(lock.acquire(blocking=False))
+        event=threading.Event()
+        lock.register_background(event)
+        with lock.foreground_api():
+            self.assertTrue(event.is_set())
+            lock.release()
+            self.assertFalse(lock.acquire(blocking=False))
+        self.assertTrue(lock.acquire(blocking=False))
+        lock.release()
+
     def test_produce_overlaps_first_pages_without_extra_requests(self):
         self.addCleanup(set_location,current_location('63131'))
         set_location(normalize_location({'zip':'63131','selected_store_id':'xbyte:schnucks:209'}))
         f=fixture.XbyteGroceryTests()
         terms=['apples','bananas','lettuce','carrots']
         calls=[]
-        barrier=threading.Barrier(2,timeout=3)
+        first=threading.Barrier(4,timeout=3)
+        rest=threading.Barrier(3,timeout=3)
         def fetch(z,c,n,q):
             calls.append((q,n))
-            if n==1 or q=='apples':
-                barrier.wait()
+            (first if n==1 else rest).wait()
             count={'apples':3,'carrots':2}.get(q,1)
             rows=[f.row(q,terms.index(q)*1000+n*100+i) for i in range(100 if n<count else 1)]
             data=f.page(rows,n<count)
@@ -44,7 +57,7 @@ class PageTests(unittest.TestCase):
         with patch.dict(os.environ,{'XBYTE_API_KEY':'fake'}),patch.object(api,'_page',fetch),patch('search_jobs.preview') as show:
             result=api.search_live('63131',['bread'],'schnucks')
         self.assertEqual(sorted(calls),list(range(1,14)))
-        self.assertEqual(set(calls[:3]),{1,2,13})
+        self.assertEqual(set(calls[:5]),{1,2,3,4,13})
         self.assertEqual(len(result['items']),322)
         self.assertEqual(show.call_count,1)
         self.assertEqual(show.call_args.args[0]['items'][0]['id'],result['items'][300]['id'])

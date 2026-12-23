@@ -1,4 +1,6 @@
 """Adapter for X-Byte's authenticated DL295 grocery API."""
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 import hashlib
 import json
 import os
@@ -365,6 +367,16 @@ def _matches(query, row):
     return _match_mode(query, row) is not None
 
 
+# Shared by all selected Schnucks jobs, independent of basket size.
+_PAGE_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="schnucks")
+
+def _checked_page(*args):
+    deadline.check()
+    return _page(*args)
+
+def _schedule(zip_code, chain, number, query):
+    return _PAGE_POOL.submit(copy_context().run, _checked_page, zip_code, chain, number, query)
+
 def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
     """Search X-Byte's selected-store view without provider fallback."""
     chain = chain_name(retailer)
@@ -389,8 +401,6 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
     incomplete_queries = []
     total_records = 0
     pages_scanned = 0
-    from concurrent.futures import ThreadPoolExecutor
-    from contextvars import copy_context
     def publish(groups):
         from search_jobs import preview
         products,_ = _products(groups,chain,zip_code,selected_branch,selection_id,retailer)
@@ -400,11 +410,28 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
             preview({'items':cards,'coverage_complete':False,'selectable':False})
         return bool(cards)
     preview_sent=False
-    next_first = None
+    parallel = selected_branch and retailer == 'schnucks'
+    batch = {}
     for index, query in enumerate(queries):
+        if parallel and index % 4 == 0:
+            # Start independent terms together. Only schedule continuation
+            # pages for a full first page advertising additional records.
+            batch = {i: {1: _schedule(zip_code, chain, 1, queries[i])}
+                     for i in range(index, min(index+4, len(queries)))}
+            for i, pages in batch.items():
+                try:
+                    initial, _ = pages[1].result()
+                except (XbyteError, deadline.DeadlineExceeded):
+                    continue  # The ordered consumer handles the original error.
+                info = initial['response']
+                if info.get('has_next_page') and len(_rows(initial)) == 100:
+                    last = min(100, (int(info.get('total_records') or 0)+99)//100)
+                    if last >= 2:
+                        numbers = [last] + list(range(2,min(last,5)))
+                        for number in numbers:
+                            pages[number] = _schedule(zip_code,chain,number,queries[i])
         page = 1
-        pending = {}
-        last = 0
+        pending = batch.get(index,{})
         seen_products = set()
         query_raw_records=0
         location_match_count=0
@@ -416,20 +443,9 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
         while True:
             try:
                 deadline.check()
-                if page in pending:
-                    payload, hit = pending.pop(page)
-                elif page == 1 and next_first is not None:
-                    first, next_first = next_first, None
-                    payload, hit = first.result()
-                elif (page == 1 and selected_branch and retailer == 'schnucks'
-                      and index + 1 < len(queries)):
-                    # Pair first pages across terms as well as pages within a
-                    # term. Join before scheduling another pair, and consume
-                    # each result (including errors) in original query order.
-                    with ThreadPoolExecutor(max_workers=1) as pool:
-                        next_first = pool.submit(copy_context().run, _page, zip_code,
-                                                 chain, 1, queries[index+1])
-                        payload, hit = _page(zip_code, chain, page, query)
+                if parallel:
+                    future = pending.pop(page,None) or _schedule(zip_code,chain,page,query)
+                    payload, hit = future.result()
                 else:
                     payload, hit = _page(zip_code, chain, page, query)
             except deadline.DeadlineExceeded:
@@ -478,33 +494,26 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
                         used_category_fallback = used_category_fallback or match_mode == 'category_fallback'
             if not preview_sent and selected_branch and found[query] and (has_next or query != queries[-1]):
                 preview_sent = publish(found)
-            if page == 1 and has_next and selected_branch and retailer == 'schnucks' and len(rows) == 100:
-                # Use the advertised total as a scheduling hint only. has_next_page
-                # still controls completion, and the ordered loop owns deduplication.
-                last = min(100, (query_total_records + 99) // 100)
-            if has_next and page < last and page+1 not in pending:
-                other = last if page == 1 else page+2
-                if page+1 < other <= last and other not in pending:
-                    try:
-                        with ThreadPoolExecutor(max_workers=1) as pool:
-                            future = pool.submit(copy_context().run, _page, zip_code, chain, other, query)
-                            pending[page+1] = _page(zip_code, chain, page+1, query)
-                            pending[other] = future.result()
-                    except (XbyteError,deadline.DeadlineExceeded) as exc:
-                        if isinstance(exc,XbyteError) and exc.code != 'provider_timeout':
-                            raise ConnectorError(exc.code,exc.message) from None
-                        incomplete_queries.append(query)
-                        break
-                    if not preview_sent and other == last:
-                        matches = []
-                        for raw in _rows(pending[other][0]):
-                            if not isinstance(raw,dict): continue
-                            row = _normalize_product_row(raw)
-                            if str(row.get('zipcode') or '') != zip_code or str(row.get('store_id') or '') != selected_branch: continue
-                            if selected_platform and str(row.get('source_platform') or '').casefold() != str(selected_platform).casefold(): continue
-                            mode = _match_mode(query,row)
-                            if mode: matches.append((row,mode))
-                        preview_sent = publish({query:matches})
+            if parallel and has_next and page == 1 and pending and not preview_sent:
+                try:
+                    tail, _ = pending[max(pending)].result()
+                except (XbyteError, deadline.DeadlineExceeded):
+                    pass  # Preserve earlier pages and handle failure in order.
+                else:
+                    matches = []
+                    for raw in _rows(tail):
+                        if not isinstance(raw,dict): continue
+                        row = _normalize_product_row(raw)
+                        if str(row.get('zipcode') or '') != zip_code or str(row.get('store_id') or '') != selected_branch: continue
+                        if selected_platform and str(row.get('source_platform') or '').casefold() != str(selected_platform).casefold(): continue
+                        mode = _match_mode(query,row)
+                        if mode: matches.append((row,mode))
+                    preview_sent = publish({query:matches})
+            if parallel and has_next and page >= 2 and page+1 not in pending:
+                last = min(100, (query_total_records+99)//100)
+                for number in range(page+1,min(last+1,page+5)):
+                    if number not in pending:
+                        pending[number] = _schedule(zip_code,chain,number,query)
             if not has_next:
                 break
             page += 1

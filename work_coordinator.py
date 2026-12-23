@@ -1,7 +1,22 @@
 """Single browser slot: queued foreground requests precede background work."""
 import threading,time
 import cancellation
+from contextlib import contextmanager
 class PriorityLock:
+    @contextmanager
+    def foreground_api(self):
+        """HTTP-only jobs don't need the shared browser. Pause background starts."""
+        with self.condition:
+            self.waiters += 1
+            if self.background_cancel is not None:
+                self.background_cancel.set()
+        try:
+            yield
+        finally:
+            with self.condition:
+                self.waiters -= 1
+                self.condition.notify_all()
+
     def __init__(self):self.condition=threading.Condition();self.held=False;self.waiters=0;self.background_cancel=None
     def register_background(self,event):
         """Only the ingestion owner opts in to yielding; foreground reads never do."""

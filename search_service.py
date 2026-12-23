@@ -1,5 +1,7 @@
 """Shared exact-snapshot resolution for foreground, comparison and ingestion."""
 import time
+import threading
+from contextlib import nullcontext
 import deadline
 from connector import ConnectorError
 from telemetry import emit
@@ -20,6 +22,7 @@ def merge_parts(parts,hit_queries,fetched_queries):
     return {**selection,'items':list(products.values()),'source_providers':sorted({i['source_provider'] for i in products.values()}),'location':location,'warnings':list(dict.fromkeys(w for p in payloads for w in p.get('warnings',[]))),'retrieved_at':min(p.get('retrieved_at','') for p in payloads),'retailers':list(retailers.values()),'diagnostics':[d for p in payloads for d in p.get('diagnostics',[])], 'coverage_complete':all(p.get('coverage_complete',True) for p in payloads),'partial_errors':[e for p in payloads for e in p.get('partial_errors',[])]},meta
 
 class SearchService:
+    _lanes = tuple(threading.Lock() for _ in range(64))
     def __init__(self,catalog,cache,lock,fetch,provider='instacart'):
         self.catalog,self.cache,self.lock,self.fetch,self.provider=catalog,cache,lock,fetch,provider
     def resolve(self,z,queries,store,allow,mode='auto',before_live=None,locked=False):
@@ -81,11 +84,20 @@ class SearchService:
             else:missing.append(q)
         if not missing or mode=='cache_only':return finish()
         if before_live and not coalesce:before_live()
+        selection = current_location(z).get('selected_store_id') or ''
+        independent = (not locked and self.provider == 'selected_store'
+                       and selection.startswith('xbyte:schnucks:')
+                       and hasattr(self.lock, 'foreground_api'))
+        lane = self.lock
+        if independent:
+            # Coalesce equivalent searches without blocking an unrelated cart.
+            key = (z, selection, tuple(sorted(q.casefold() for q in queries)))
+            lane = self._lanes[hash(key) % len(self._lanes)]
         acquired=False
         if not locked:
             started=time.monotonic()
             queue_budget=65 if coalesce and mode=='refresh' else 15
-            if not self.lock.acquire(timeout=deadline.bounded_seconds(queue_budget)):raise ConnectorError('busy','Provider is occupied. Retry shortly.')
+            if not lane.acquire(timeout=deadline.bounded_seconds(queue_budget)):raise ConnectorError('busy','Provider is occupied. Retry shortly.')
             # This lock is shared by browser and FoodSpark fetches. Its provider
             # namespace is a cache key, not evidence of the selected transport.
             acquired=True;emit('search_queue',duration_ms=round((time.monotonic()-started)*1000))
@@ -99,7 +111,9 @@ class SearchService:
             if missing:
                 if before_live and coalesce:before_live()
                 fence=self.cache.fence(z)
-                try:payload=self.fetch(z,list(missing),store,allow)
+                try:
+                    with self.lock.foreground_api() if independent else nullcontext():
+                        payload=self.fetch(z,list(missing),store,allow)
                 except (ConnectorError,deadline.DeadlineExceeded) as error:
                     if not entries:raise
                     failure={'code':getattr(error,'status','provider_timeout'),'message':getattr(error,'message',str(error))}
@@ -117,4 +131,4 @@ class SearchService:
                     entries[q]=(subset,meta);fetched.append(q)
             return finish()
         finally:
-            if acquired:self.lock.release()
+            if acquired:lane.release()
