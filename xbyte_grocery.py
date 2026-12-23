@@ -400,7 +400,8 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
             preview({'items':cards,'coverage_complete':False,'selectable':False})
         return bool(cards)
     preview_sent=False
-    for query in queries:
+    next_first = None
+    for index, query in enumerate(queries):
         page = 1
         pending = {}
         last = 0
@@ -415,7 +416,22 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
         while True:
             try:
                 deadline.check()
-                payload, hit = pending.pop(page) if page in pending else _page(zip_code, chain, page, query)
+                if page in pending:
+                    payload, hit = pending.pop(page)
+                elif page == 1 and next_first is not None:
+                    first, next_first = next_first, None
+                    payload, hit = first.result()
+                elif (page == 1 and selected_branch and retailer == 'schnucks'
+                      and index + 1 < len(queries)):
+                    # Pair first pages across terms as well as pages within a
+                    # term. Join before scheduling another pair, and consume
+                    # each result (including errors) in original query order.
+                    with ThreadPoolExecutor(max_workers=1) as pool:
+                        next_first = pool.submit(copy_context().run, _page, zip_code,
+                                                 chain, 1, queries[index+1])
+                        payload, hit = _page(zip_code, chain, page, query)
+                else:
+                    payload, hit = _page(zip_code, chain, page, query)
             except deadline.DeadlineExceeded:
                 incomplete_queries.append(query)
                 break
