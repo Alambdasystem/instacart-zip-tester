@@ -389,9 +389,21 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
     incomplete_queries = []
     total_records = 0
     pages_scanned = 0
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+    def publish(groups):
+        from search_jobs import preview
+        products,_ = _products(groups,chain,zip_code,selected_branch,selection_id,retailer)
+        cards=[{k:i[k] for k in ('id','name','size','price','currency','image_url','selected_store_id','requested_zip')} for i in products
+               if i['price']>0 and i['availability']!='out_of_stock' and i['query_match_type']!='category_fallback'][:12]
+        if cards:
+            preview({'items':cards,'coverage_complete':False,'selectable':False})
+        return bool(cards)
     preview_sent=False
     for query in queries:
         page = 1
+        pending = {}
+        last = 0
         seen_products = set()
         query_raw_records=0
         location_match_count=0
@@ -403,7 +415,7 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
         while True:
             try:
                 deadline.check()
-                payload, hit = _page(zip_code, chain, page, query)
+                payload, hit = pending.pop(page) if page in pending else _page(zip_code, chain, page, query)
             except deadline.DeadlineExceeded:
                 incomplete_queries.append(query)
                 break
@@ -449,13 +461,34 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
                         found[query].append((row, match_mode))
                         used_category_fallback = used_category_fallback or match_mode == 'category_fallback'
             if not preview_sent and selected_branch and found[query] and (has_next or query != queries[-1]):
-                products,_ = _products(found,chain,zip_code,selected_branch,selection_id,retailer)
-                cards=[{k:i[k] for k in ('id','name','size','price','currency','image_url','selected_store_id','requested_zip')} for i in products
-                       if i['price']>0 and i['availability']!='out_of_stock' and i['query_match_type']!='category_fallback'][:12]
-                if cards:
-                    from search_jobs import preview
-                    preview({'items':cards,'coverage_complete':False,'selectable':False})
-                    preview_sent=True
+                preview_sent = publish(found)
+            if page == 1 and has_next and selected_branch and retailer == 'schnucks' and len(rows) == 100:
+                # Use the advertised total as a scheduling hint only. has_next_page
+                # still controls completion, and the ordered loop owns deduplication.
+                last = min(100, (query_total_records + 99) // 100)
+            if has_next and page < last and page+1 not in pending:
+                other = last if page == 1 else page+2
+                if page+1 < other <= last and other not in pending:
+                    try:
+                        with ThreadPoolExecutor(max_workers=1) as pool:
+                            future = pool.submit(copy_context().run, _page, zip_code, chain, other, query)
+                            pending[page+1] = _page(zip_code, chain, page+1, query)
+                            pending[other] = future.result()
+                    except (XbyteError,deadline.DeadlineExceeded) as exc:
+                        if isinstance(exc,XbyteError) and exc.code != 'provider_timeout':
+                            raise ConnectorError(exc.code,exc.message) from None
+                        incomplete_queries.append(query)
+                        break
+                    if not preview_sent and other == last:
+                        matches = []
+                        for raw in _rows(pending[other][0]):
+                            if not isinstance(raw,dict): continue
+                            row = _normalize_product_row(raw)
+                            if str(row.get('zipcode') or '') != zip_code or str(row.get('store_id') or '') != selected_branch: continue
+                            if selected_platform and str(row.get('source_platform') or '').casefold() != str(selected_platform).casefold(): continue
+                            mode = _match_mode(query,row)
+                            if mode: matches.append((row,mode))
+                        preview_sent = publish({query:matches})
             if not has_next:
                 break
             page += 1
