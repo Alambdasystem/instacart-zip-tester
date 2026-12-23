@@ -2,6 +2,11 @@
 import contextvars,hashlib,hmac,secrets,threading,time,uuid
 import cancellation,deadline
 from connector import ConnectorError
+_publish=contextvars.ContextVar('publish',default=None)
+def preview(items):
+    cb=_publish.get()
+    if cb: cb(items)
+
 class JobError(Exception):
     def __init__(self,code,message,http=403):self.code,self.message,self.http=code,message,http
 class SearchJobs:
@@ -20,6 +25,11 @@ class SearchJobs:
             threading.Thread(target=ctx.run,args=(self.run,j,work),daemon=True,name='search-job').start()
             return {'job_id':key,'job_token':token,'status':'queued','expires_in':self.ttl}
     def run(self,j,work):
+        def progress(items):
+            with self.lock:
+                if j['state']=='running' and not j['cancel'].is_set():
+                    j['preview']=items
+        binding=_publish.set(progress)
         budget=deadline.begin(120);cancel=cancellation.bind(j['cancel'])
         try:
             with self.lock:j['state']='running';j['started']=time.time()
@@ -32,6 +42,7 @@ class SearchJobs:
             with self.lock:j['state']='failed';j['error']={'code':'search_failed','message':'Search failed; no substitute inventory returned.'}
         finally:
             with self.lock:j['finished']=time.time()
+            _publish.reset(binding)
             cancellation.reset(cancel);deadline.reset(budget)
     def access(self,key,token):
         self.prune();j=self.jobs.get(key)
@@ -40,7 +51,7 @@ class SearchJobs:
     def get(self,key,token):
         with self.lock:
             j=self.access(key,token)
-            return {'job_id':key,'status':j['state'],'created_at':j['created'],'started_at':j['started'],'finished_at':j['finished'],'expires_in':max(0,int(j['expires']-time.time())),'cancel_requested':j['cancel'].is_set(),'result':j['result'],'error':j['error']}
+            return {'job_id':key,'status':j['state'],'created_at':j['created'],'started_at':j['started'],'finished_at':j['finished'],'expires_in':max(0,int(j['expires']-time.time())),'cancel_requested':j['cancel'].is_set(),**({'preview':j['preview']} if j.get('preview') and j['state']=='running' and not j['cancel'].is_set() else {}),'result':j['result'],'error':j['error']}
     def cancel(self,key,token):
         with self.lock:
             j=self.access(key,token)

@@ -389,6 +389,7 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
     incomplete_queries = []
     total_records = 0
     pages_scanned = 0
+    preview_sent=False
     for query in queries:
         page = 1
         seen_products = set()
@@ -447,6 +448,14 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
                         seen_products.add(product_key)
                         found[query].append((row, match_mode))
                         used_category_fallback = used_category_fallback or match_mode == 'category_fallback'
+            if not preview_sent and selected_branch and found[query] and (has_next or query != queries[-1]):
+                products,_ = _products(found,chain,zip_code,selected_branch,selection_id,retailer)
+                cards=[{k:i[k] for k in ('id','name','size','price','currency','image_url','selected_store_id','requested_zip')} for i in products
+                       if i['price']>0 and i['availability']!='out_of_stock' and i['query_match_type']!='category_fallback'][:12]
+                if cards:
+                    from search_jobs import preview
+                    preview({'items':cards,'coverage_complete':False,'selectable':False})
+                    preview_sent=True
             if not has_next:
                 break
             page += 1
@@ -464,6 +473,32 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
              pagination_complete=query not in incomplete_queries,
              status='partial' if query in incomplete_queries else 'ok')
 
+    result_items,verified_branch = _products(found,chain,zip_code,selected_branch,selection_id,retailer)
+    complete = not incomplete_queries
+    warning = None if complete else (
+        'X-Byte pagination did not reach has_next_page=false for some terms; '
+        'results are partial and missing products are not confirmed unavailable.'
+    )
+    if not result_items and not complete:
+        raise ConnectorError('search_incomplete', 'X-Byte returned no matches before the product feed ended; absence is not confirmed unavailable.')
+    return {
+        'items': result_items, 'source_provider': 'xbyte', 'coverage_complete': complete,
+        'location': {
+            'requested_zip': zip_code, 'observed_zip': zip_code,
+            'verified': True, 'context_id': request_context_id(location),
+            'verification_method': 'xbyte_feed_zip_match', 'verification_scope': 'zip_only',
+            'store_branch_verified': verified_branch if selected_branch else False,
+            'delivery_serviceability_verified': False,
+        },
+        'warnings': ([warning] if warning else []) + (['Some results matched the core product/category term only; review the product title, brand, flavor, and size before selecting.'] if used_category_fallback else []),
+        'retailers': [{'id': retailer, 'name': (selected_store or {}).get('name', chain), 'products_returned': len(result_items)}],
+        'diagnostics': [{'provider': 'xbyte', 'pages_scanned': pages_scanned,
+                         'pages_fetched': fetched_pages, 'page_cache_hits': hit_pages,
+                         'total_records': total_records, 'coverage_complete': complete,
+                         'incomplete_queries': incomplete_queries}],
+    }
+
+def _products(found,chain,zip_code,selected_branch,selection_id,retailer):
     result_items = []
     verified_branch = False
     for query, rows in found.items():
@@ -508,26 +543,4 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
                 'query_match_type': match_mode,
                 'promotion_text': row.get('Deal Price'), 'price_field': price_field,
             })
-    complete = not incomplete_queries
-    warning = None if complete else (
-        'X-Byte pagination did not reach has_next_page=false for some terms; '
-        'results are partial and missing products are not confirmed unavailable.'
-    )
-    if not result_items and not complete:
-        raise ConnectorError('search_incomplete', 'X-Byte returned no matches before the product feed ended; absence is not confirmed unavailable.')
-    return {
-        'items': result_items, 'source_provider': 'xbyte', 'coverage_complete': complete,
-        'location': {
-            'requested_zip': zip_code, 'observed_zip': zip_code,
-            'verified': True, 'context_id': request_context_id(location),
-            'verification_method': 'xbyte_feed_zip_match', 'verification_scope': 'zip_only',
-            'store_branch_verified': verified_branch if selected_branch else False,
-            'delivery_serviceability_verified': False,
-        },
-        'warnings': ([warning] if warning else []) + (['Some results matched the core product/category term only; review the product title, brand, flavor, and size before selecting.'] if used_category_fallback else []),
-        'retailers': [{'id': retailer, 'name': (selected_store or {}).get('name', chain), 'products_returned': len(result_items)}],
-        'diagnostics': [{'provider': 'xbyte', 'pages_scanned': pages_scanned,
-                         'pages_fetched': fetched_pages, 'page_cache_hits': hit_pages,
-                         'total_records': total_records, 'coverage_complete': complete,
-                         'incomplete_queries': incomplete_queries}],
-    }
+    return result_items,verified_branch
