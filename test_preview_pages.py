@@ -5,6 +5,51 @@ import test_xbyte_grocery as fixture
 from location_context import normalize_location,set_location,current_location
 
 class PageTests(unittest.TestCase):
+    def setUp(self):
+        api._BRANCH_HINTS.clear()
+        self.addCleanup(api._BRANCH_HINTS.clear)
+
+    def bacon(self, failed, calls, release=None, include=True):
+        self.addCleanup(set_location,current_location('63131'))
+        set_location(normalize_location({'zip':'63131','selected_store_id':'xbyte:schnucks:209'}))
+        f=fixture.XbyteGroceryTests()
+        def fetch(z,c,n,q):
+            calls.append(n)
+            if release and n == 7:
+                self.assertTrue(release.wait(3), 'preview waited on the last page')
+            if n in failed:
+                raise api.XbyteError('provider_timeout','timeout',504)
+            rows=[f.row('Bacon',n*100+i,store='999') for i in range(7 if n==7 else 100)]
+            if include and n in (5,6):
+                rows[0]=f.row('Bacon '+str(n),n)
+                rows[1]=f.row('Bacon wrong ZIP',99,zip_code='63139')
+            data=f.page(rows,n<7)
+            data['response'].update(total_records=607,page=n)
+            return data,False
+        with patch.dict(os.environ,{'XBYTE_API_KEY':'fake'}),patch.object(api,'_page',fetch),patch('search_jobs.preview',side_effect=lambda _:release.set() if release else None):
+            return api.search_live('63131',['bacon'],'schnucks')
+
+    def test_bacon_timeout_keeps_later_branch_pages(self):
+        calls=[]
+        result=self.bacon({2,3,4,7},calls)
+        self.assertCountEqual(calls,range(1,8))
+        self.assertEqual([i['name'] for i in result['items']],['Bacon 5','Bacon 6'])
+        self.assertFalse(result['coverage_complete'])
+        self.assertEqual(result['diagnostics'][0]['incomplete_queries'],['bacon'])
+
+    def test_no_branch_results_after_timeout_is_not_an_empty_success(self):
+        with self.assertRaises(api.ConnectorError) as err:
+            self.bacon({2,3,4,7},[],include=False)
+        self.assertEqual(err.exception.status,'search_incomplete')
+
+    def test_ready_preview_does_not_wait_for_tail_and_hint_is_rechecked(self):
+        self.assertTrue(self.bacon(set(),[],threading.Event())['coverage_complete'])
+        calls=[]
+        result=self.bacon(set(),calls,include=False)
+        self.assertTrue(set(calls[:5]) & {5,6})
+        self.assertCountEqual(calls,range(1,8))
+        self.assertEqual(result['items'],[])
+
     def test_foreground_api_yields_ingestion_without_waiting_for_browser(self):
         from work_coordinator import PriorityLock
         lock=PriorityLock()
@@ -60,5 +105,5 @@ class PageTests(unittest.TestCase):
         self.assertEqual(set(calls[:5]),{1,2,3,4,13})
         self.assertEqual(len(result['items']),322)
         self.assertEqual(show.call_count,1)
-        self.assertEqual(show.call_args.args[0]['items'][0]['id'],result['items'][300]['id'])
+        self.assertIn(show.call_args.args[0]['items'][0]['id'],{item['id'] for item in result['items']})
         self.assertTrue(result['coverage_complete'])

@@ -1,5 +1,5 @@
 """Adapter for X-Byte's authenticated DL295 grocery API."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextvars import copy_context
 import hashlib
 import json
@@ -377,6 +377,33 @@ def _checked_page(*args):
 def _schedule(zip_code, chain, number, query):
     return _PAGE_POOL.submit(copy_context().run, _checked_page, zip_code, chain, number, query)
 
+# Hints affect scheduling only. Every record still passes ZIP, branch and platform checks.
+_BRANCH_HINTS = {}
+
+def _continuations(last, key):
+    with _LOCK:
+        timestamp, hint = _BRANCH_HINTS.get(key, (0, 0))
+    if time.monotonic() - timestamp < 1800 and 2 <= hint <= last:
+        yield hint
+    else:
+        hint = 0
+    if last != hint:
+        yield last
+    for number in range(2, last):
+        if number != hint:
+            yield number
+
+
+def _ready_page(pending):
+    # Prefer the tail on ties, but never block a ready branch on a slower page.
+    while True:
+        deadline.check()
+        ready, _ = wait(pending.values(), timeout=min(.25, deadline.remaining()),
+                        return_when=FIRST_COMPLETED)
+        if ready:
+            return next(n for n, future in pending.items() if future in ready)
+
+
 def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
     """Search X-Byte's selected-store view without provider fallback."""
     chain = chain_name(retailer)
@@ -412,6 +439,9 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
     preview_sent=False
     parallel = selected_branch and retailer == 'schnucks'
     batch = {}
+    plans = {}
+    def hint_key(term):
+        return (zip_code, selection_id, selected_platform, term.casefold())
     for index, query in enumerate(queries):
         if parallel and index % 4 == 0:
             # Start independent terms together. Only schedule continuation
@@ -427,11 +457,17 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
                 if info.get('has_next_page') and len(_rows(initial)) == 100:
                     last = min(100, (int(info.get('total_records') or 0)+99)//100)
                     if last >= 2:
-                        numbers = [last] + list(range(2,min(last,5)))
-                        for number in numbers:
+                        plans[i] = _continuations(last, hint_key(queries[i]))
+                        for _ in range(min(4, last-1)):
+                            number = next(plans[i])
                             pages[number] = _schedule(zip_code,chain,number,queries[i])
         page = 1
         pending = batch.get(index,{})
+        plan = plans.get(index)
+        terminal = False
+        highest = 1
+        by_page = {}
+        hinted = False
         seen_products = set()
         query_raw_records=0
         location_match_count=0
@@ -444,6 +480,15 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
             try:
                 deadline.check()
                 if parallel:
+                    if plan is not None and page != 1:
+                        if not pending:
+                            if terminal or query in incomplete_queries:
+                                break
+                            # Provider underreported its total. Follow has_next_page serially.
+                            plan = None
+                            page = highest + 1
+                        else:
+                            page = _ready_page(pending)
                     future = pending.pop(page,None) or _schedule(zip_code,chain,page,query)
                     payload, hit = future.result()
                 else:
@@ -453,7 +498,14 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
                 break
             except XbyteError as error:
                 if error.code == 'provider_timeout':
-                    incomplete_queries.append(query)
+                    if query not in incomplete_queries:
+                        incomplete_queries.append(query)
+                    if plan is not None and page > 1:
+                        number = next(plan, None)
+                        if number is not None:
+                            pending[number] = _schedule(zip_code,chain,number,query)
+                        if pending:
+                            continue
                     break
                 raise ConnectorError(error.code, error.message) from None
             hit_pages += int(hit)
@@ -466,6 +518,9 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
             total_records = max(total_records, query_total_records)
             rows=_rows(payload)
             query_raw_records+=len(rows)
+            highest = max(highest, page)
+            terminal = terminal or not has_next
+            by_page[page] = []
             for raw_row in rows:
                 if not isinstance(raw_row, dict):
                     continue
@@ -491,32 +546,31 @@ def search_live(zip_code, queries, retailer, allow=False, selected_store=None):
                     if product_key not in seen_products:
                         seen_products.add(product_key)
                         found[query].append((row, match_mode))
+                        by_page[page].append((row, match_mode))
                         used_category_fallback = used_category_fallback or match_mode == 'category_fallback'
-            if not preview_sent and selected_branch and found[query] and (has_next or query != queries[-1]):
+            if parallel and page > 1 and by_page[page] and not hinted:
+                with _LOCK:
+                    if len(_BRANCH_HINTS) >= 512:
+                        _BRANCH_HINTS.pop(next(iter(_BRANCH_HINTS)))
+                    _BRANCH_HINTS[hint_key(query)] = (time.monotonic(), page)
+                hinted = True
+            if not preview_sent and selected_branch and found[query] and (has_next or pending or query != queries[-1]):
                 preview_sent = publish(found)
-            if parallel and has_next and page == 1 and pending and not preview_sent:
-                try:
-                    tail, _ = pending[max(pending)].result()
-                except (XbyteError, deadline.DeadlineExceeded):
-                    pass  # Preserve earlier pages and handle failure in order.
-                else:
-                    matches = []
-                    for raw in _rows(tail):
-                        if not isinstance(raw,dict): continue
-                        row = _normalize_product_row(raw)
-                        if str(row.get('zipcode') or '') != zip_code or str(row.get('store_id') or '') != selected_branch: continue
-                        if selected_platform and str(row.get('source_platform') or '').casefold() != str(selected_platform).casefold(): continue
-                        mode = _match_mode(query,row)
-                        if mode: matches.append((row,mode))
-                    preview_sent = publish({query:matches})
-            if parallel and has_next and page >= 2 and page+1 not in pending:
-                last = min(100, (query_total_records+99)//100)
-                for number in range(page+1,min(last+1,page+5)):
-                    if number not in pending:
+            if plan is not None:
+                if page > 1:
+                    number = next(plan, None)
+                    if number is not None:
                         pending[number] = _schedule(zip_code,chain,number,query)
+                # Non-one sentinel for the next ready continuation.
+                page = 2
+                continue
             if not has_next:
                 break
             page += 1
+        for future in pending.values():
+            future.cancel()
+        if parallel:
+            found[query] = [pair for n in sorted(by_page) for pair in by_page[n]]
         # An upstream timeout or request deadline is not evidence that the feed ended.
         query_items=[pair[0] for pair in found[query]]
         query_images=[row.get('Product Image') for row in query_items if row.get('Product Image')]
