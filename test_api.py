@@ -195,6 +195,10 @@ class MiddlewareTests(unittest.TestCase):
     def test_northfork_checkout_routes_use_xbyte_products_and_return_handoff(self):
         from northfork_checkout import CheckoutSessions
         class FakeNorthfork:
+            def exact_products(self, store, codes):
+                return [dict(external_id='nf-1', upc='00001234567890', in_stock=True,
+                             meta=dict(title='Whole Milk', brand_name='Schnucks'),
+                             size=dict(size=1, unit_name='gal'))]
             def stores(self, zip_code):
                 return {'data':[{'identifier':'1727','provider':'instacart','name':'Schnucks','retailer_key':'schnucks','zip':zip_code}]}
             def resolve(self, store, ingredients):
@@ -207,7 +211,7 @@ class MiddlewareTests(unittest.TestCase):
         client=FakeNorthfork();original=api.CHECKOUTS
         api.CHECKOUTS=CheckoutSessions(client_factory=lambda:client)
         try:
-            item={'id':'xbyte-1','name':'Whole Milk','brand':'Schnucks','size':'1 gal','retailer':'schnucks','source':'xbyte','source_provider':'xbyte','price':3.99}
+            item={'id':'xbyte-1','name':'Whole Milk','brand':'Schnucks','size':'1 gal','retailer':'schnucks','source':'xbyte','source_provider':'xbyte','price':3.99,'upc':'00001234567890'}
             api.RESULTS['xbyte-search']={'created':__import__('time').time(),'expires':__import__('time').time()+300,'payload':{'items':[item],'location':{'requested_zip':'63129'}}}
             with urlopen(self.url+'/api/v1/checkout/stores?zip=63129') as response:
                 self.assertEqual(response.status,200);stores=json.load(response)

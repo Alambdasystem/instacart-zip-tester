@@ -55,7 +55,7 @@ class NorthforkClient:
         self.api_key = api_key or _key()
 
     def _request(self, path, params=None, body=None, allow_cart_redirect=False):
-        if path not in ('/api/stores', '/api/smart-cart/ingredients/resolve', '/api/carts/push'):
+        if path not in ('/api/stores', '/api/smart-cart/ingredients/resolve', '/api/carts/push', '/api/discovery/products'):
             raise CheckoutError('unsupported_operation', 'Northfork operation is not supported.', 422)
         if path == '/api/carts/push' and not allow_cart_redirect:
             raise CheckoutError('unsupported_operation', 'Cart handoff is not allowed for this request.', 422)
@@ -100,6 +100,8 @@ class NorthforkClient:
                 emit('provider_error',**log_context,status='invalid_provider_response',upstream_status=status,
                      duration_ms=round((time.monotonic()-started)*1000))
                 raise CheckoutError('invalid_provider_response', 'Northfork returned invalid JSON.', 502) from None
+            if path == '/api/discovery/products' and isinstance(payload, list):
+                payload = {'data': payload}
             if not isinstance(payload, dict):
                 emit('provider_error',**log_context,status='invalid_provider_response',upstream_status=status,
                      duration_ms=round((time.monotonic()-started)*1000))
@@ -176,6 +178,16 @@ class NorthforkClient:
                 return {'data': rows}
         return {'data': rows, 'pagination_truncated': True}
 
+    def exact_products(self, store, codes):
+        # Discovery accepts comma-separated UPCs and scopes them to one shop.
+        data = self._request('/api/discovery/products', params={
+            'store_identifier': str(store['identifier']), 'provider': store['provider'],
+            'upc': ','.join(codes), 'in_stock': 'true'
+        }).get('data')
+        if not isinstance(data, list):
+            raise CheckoutError('invalid_provider_response', 'Invalid shop product list.', 502)
+        return data
+
     def resolve(self, store, ingredients, substitute_count=DEFAULT_SUBSTITUTE_COUNT):
         if type(substitute_count) is not int or not 0 <= substitute_count <= MAX_SUBSTITUTE_COUNT:
             raise CheckoutError('invalid_request', 'substitute_count must be between 0 and 20.', 422)
@@ -225,6 +237,77 @@ def retailer_handoff_url(value):
                 and not parsed.username and not parsed.password)
     except ValueError:
         return False
+
+
+def barcode(item):
+    code = item.get('gtin') or item.get('upc')
+    if isinstance(code, str) and re.fullmatch(r'(?:[0-9]{8}|[0-9]{12,14})', code) and code.strip('0'):
+        return code
+
+
+def exact_instacart_lines(client, store, chosen):
+    codes = list(dict.fromkeys(filter(None, (barcode(line['item']) for line in chosen))))
+    rows = client.exact_products(store, codes) if codes else []
+    def words(value):
+        return ' '.join(re.findall(r'\w+|%', value.casefold())) if isinstance(value, str) else ''
+
+    def matches(item):
+        code = barcode(item)
+        if not code:
+            return []
+        found = {}
+        for row in rows:
+            if not isinstance(row, dict) or row.get('in_stock') is not True or not barcode(row):
+                continue
+            if barcode(row).zfill(14) != code.zfill(14):
+                continue
+            if (str(row.get('store_identifier', store['identifier'])) != str(store['identifier'])
+                    or row.get('provider', store['provider']) != store['provider']):
+                continue
+            meta, pack, price = (row.get(k) for k in ('meta','size','price'))
+            if not isinstance(meta, dict) or not isinstance(pack, dict):
+                continue
+            external = row.get('external_id')
+            if not isinstance(external, str) or not external.strip():
+                continue
+            brand = words(meta.get('brand_name'))
+            if not brand or (item.get('brand') and words(item['brand']) != brand):
+                continue
+            def variant(name):
+                return words(name).removeprefix(brand + ' ')
+            title = meta.get('title')
+            if not item.get('brand') and not words(item.get('name')).startswith(brand + ' '):
+                continue
+            amount = pack.get('size')
+            unit = words(pack.get('unit_name'))
+            if type(amount) not in (int, float) or not 0 < amount < 100000 or not unit:
+                continue
+            size = f'{amount:g} {unit}'
+            def normalized(text):
+                return re.sub(r'(?<=\d)\.0+\b', '', str(text).lower()).replace(' ', '')
+            source_size = item.get('size')
+            if not isinstance(source_size, str):
+                continue
+            a, b = normalized(source_size), normalized(size)
+            # X-Byte labels gallon milk as 128 oz. Require the same barcode too.
+            if a != b and not ('milk' in words(title).split() and a == '128oz' and b == '128floz'):
+                continue
+            def description(name, label):
+                value = variant(name)
+                for suffix in (words(label), words(normalized(label)), words(re.sub(r'(?<=\d)\.0+\b', '', label))):
+                    if value.endswith(' ' + suffix):
+                        return value.removesuffix(' ' + suffix)
+                return value
+            source = description(item.get('name'), source_size)
+            target = description(title, size)
+            if not source or source != target:
+                continue
+            found[external] = dict(external_id=external, name=title, brand=meta['brand_name'],
+                                   size=size, gtin=code, in_stock=True,
+                                   price=price.get('price') if isinstance(price, dict) else None)
+        return list(found.values()) if len(found) == 1 else []
+
+    return [{'products': matches(line['item'])} for line in chosen]
 
 
 class CheckoutSessions:
@@ -345,6 +428,8 @@ class CheckoutSessions:
                     'size': line['item'].get('size'), 'quantity': line['quantity'], 'in_stock': True,
                     'image_url': line['item'].get('image_url'), 'pdp_url': line['item'].get('url')
                 }]} for line in chosen]}}
+        elif store_provider.casefold() == 'instacart':
+            response = {'data': {'store': store, 'ingredients': exact_instacart_lines(client, store, chosen)}}
         else:
             response = client.resolve(store, ingredients)
         resolved = response.get('data')
@@ -369,7 +454,7 @@ class CheckoutSessions:
                 product_id = (product.get('item_id') if store_provider == 'walmart' else None) or product.get('external_id')
                 if not isinstance(product_id, (str, int)) or isinstance(product_id, bool) or not str(product_id).strip():
                     continue
-                candidates.append({**{key: product[key] for key in ('id', 'name', 'brand', 'price', 'currency_code', 'size', 'unit_of_size', 'quantity', 'in_stock', 'pdp_url', 'image_url') if key in product}, 'external_id': str(product_id)})
+                candidates.append({**{key: product[key] for key in ('id', 'name', 'brand', 'price', 'currency_code', 'size', 'unit_of_size', 'quantity', 'in_stock', 'pdp_url', 'image_url', 'gtin', 'upc') if key in product}, 'external_id': str(product_id)})
             resolved_lines.append({'item_id': selected['item_id'], 'source_product': {
                 'name': selected['item'].get('name'), 'brand': selected['item'].get('brand'), 'size': selected['item'].get('size'),
                 'source_provider': selected['item']['source_provider'],
@@ -405,7 +490,7 @@ class CheckoutSessions:
             if not isinstance(item_id, str) or item_id not in expected or item_id in seen or not isinstance(product_id, (str, int)) or isinstance(product_id, bool):
                 raise CheckoutError('invalid_selection', 'A selected Northfork product is invalid.', 422)
             quantity = choice.get('quantity', expected[item_id]['quantity'])
-            if type(quantity) is not int or not 1 <= quantity <= 99:
+            if type(quantity) is not int or quantity != expected[item_id]['quantity']:
                 raise CheckoutError('invalid_selection', 'Quantity must be an integer from 1 to 99.', 422)
             product_id = str(product_id)
             if product_id not in {p['external_id'] for p in expected[item_id]['candidates']}:

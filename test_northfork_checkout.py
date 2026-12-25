@@ -20,6 +20,12 @@ class FakeNorthfork:
                 'name': 'Whole Milk', 'brand': 'Schnucks', 'price': 399, 'currency_code': 'USD',
                 'size': '1 gal', 'in_stock': True}]} for entry in ingredients]}}
 
+    def exact_products(self, store, codes):
+        self.lookup = (store['identifier'], codes)
+        return [{'external_id': '20653045', 'upc': '00001234567890', 'in_stock': True,
+                 'meta': {'title': 'Whole Milk', 'brand_name': 'Schnucks'},
+                 'size': {'size': 1, 'unit_name': 'gal'}}]
+
     def push(self, store, zip_code, product_quantities):
         self.pushed = (store, zip_code, product_quantities)
         return {'handoff_status': 302, 'location': self.redirect}
@@ -46,7 +52,46 @@ class NorthforkCheckoutTests(unittest.TestCase):
         self.checkout = CheckoutSessions(client_factory=lambda: self.client)
         self.search = {'location': {'requested_zip': '63129'}, 'items': [
             {'id': 'xbyte-milk', 'name': 'Whole Milk', 'brand': 'Schnucks', 'size': '1 gal',
-             'retailer': 'schnucks', 'source_provider': 'xbyte', 'price': 3.99}]}
+             'retailer': 'schnucks', 'source_provider': 'xbyte', 'upc': '00001234567890', 'price': 3.99}]}
+
+    def test_prairie_farms_exact_store_and_quantity(self):
+        self.client.store_id = '23440'
+        self.search['location']['requested_zip'] = '63131'
+        source = self.search['items'][0]
+        source.update(name='Prairie Farms - Whole Milk (128 Oz)', brand='PRAIRIE FARMS',
+                      size='128.0 OZ', upc='00072730211100')
+        exact = dict(external_id='fixture-pf', upc='072730211100', in_stock=True,
+                     meta=dict(title='Whole Milk', brand_name='Prairie Farms'),
+                     size=dict(size=128, unit_name='fl oz'))
+        request = dict(store_id='23440', store_provider='instacart',
+                       lines=[dict(item_id='xbyte-milk', quantity=2)])
+        with patch.object(self.client, 'exact_products') as lookup:
+            for change in [dict(upc='00001234567890'), dict(in_stock=False), dict(store_identifier='123'),
+                           dict(meta=dict(title='Whole Milk', brand_name='Schnucks')),
+                           dict(meta=dict(title='Skim Milk', brand_name='Prairie Farms')),
+                           dict(size=dict(size=64, unit_name='fl oz'))]:
+                lookup.return_value = [{**exact, **change}]
+                result = self.checkout.resolve(self.search, request)
+                self.assertEqual(result['lines'][0]['candidates'], [])
+            lookup.return_value = [exact, {**exact, 'external_id':'ambiguous'}]
+            self.assertFalse(self.checkout.resolve(self.search, request)['lines'][0]['candidates'])
+            lookup.return_value = [exact]
+            result = self.checkout.resolve(self.search, request)
+            self.assertEqual(lookup.call_args.args[1], ['00072730211100'])
+            self.assertEqual(result['lines'][0]['candidates'][0]['gtin'], source['upc'])
+            choice = dict(item_id='xbyte-milk', product_id='fixture-pf', quantity=2)
+            with self.assertRaises(CheckoutError):
+                self.checkout.handoff(result['checkout_id'], [{**choice, 'quantity':1}])
+            self.assertIsNone(self.client.pushed)
+            self.checkout.handoff(result['checkout_id'], [choice])
+            self.assertEqual(self.client.pushed[2], [('fixture-pf', 2)])
+
+    def test_missing_barcode_cannot_silently_use_ingredient_result(self):
+        self.search['items'][0].pop('upc')
+        result = self.checkout.resolve(self.search, {'store_id':'1727','store_provider':'instacart',
+                                       'lines':[{'item_id':'xbyte-milk'}]})
+        self.assertFalse(result['lines'][0]['candidates'])
+        self.assertFalse(hasattr(self.client, 'lookup'))
 
 
     def test_store_discovery_requests_all_configured_retailers(self):
