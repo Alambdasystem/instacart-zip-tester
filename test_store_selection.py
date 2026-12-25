@@ -42,6 +42,23 @@ class StoreSelectionTests(unittest.TestCase):
                 'currency_code': 'USD', 'in_stock': True, 'unit_of_order': 'pce',
                 'size': 128, 'unit_of_size': 'fl oz', 'quantity': 1}]}]}}
 
+    def test_explicit_schnucks_checkout_shop(self):
+        set_location(normalize_location({'zip': '63129', 'selected_store_id': 'northfork:instacart:1727'}))
+        response = self.resolve_response('instacart', '1727')
+        products = response['data']['ingredients'][0]['products']
+        products.extend([{**products[0], 'external_id': '20653045'},
+                         {**products[0], 'external_id': '123', 'unit_of_order': 'lb'}])
+        self.client.resolve.return_value = response
+        result = self.stores.search('63129', ['milk'], 'schnucks', False, None)
+        self.assertEqual([p['external_id'] for p in result['items']], ['20653045'])
+        self.assertFalse(result['location']['store_branch_verified'])
+        self.assertEqual(self.client.resolve.call_args.kwargs['substitute_count'], 2)
+        with self.assertRaises(ConnectorError):
+            self.stores.selected('63129', 'northfork:instacart:23440')
+        self.client.stores.return_value['data'][-1]['retailer_key'] = 'other'
+        with self.assertRaises(ConnectorError):
+            self.stores.selected('63129', 'northfork:instacart:1727')
+
     def test_product_search_requires_a_discovered_store_selection(self):
         with self.assertRaisesRegex(ValueError, 'selected_store_id'):
             api.validate({'zip': '63129', 'query': 'milk'})

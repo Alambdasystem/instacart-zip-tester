@@ -57,7 +57,7 @@ class StoreSelection:
                 errors.append({'provider': 'xbyte', 'code': error.code})
         return stores, errors, pages_scanned, coverage_complete, round((time.monotonic() - started) * 1000)
 
-    def _discover_northfork(self, zip_code):
+    def _discover_northfork(self, zip_code, *, checkout_schnucks=False):
         stores, errors = [], []
         started = time.monotonic()
         try:
@@ -69,12 +69,15 @@ class StoreSelection:
                 row = normalize_store(raw)
                 if not isinstance(row, dict) or not all(row.get(k) for k in ('identifier', 'name', 'provider', 'retailer_key')):
                     continue
-                if product_provider(row['retailer_key']) == 'xbyte':
+                if checkout_schnucks:
+                    if row['provider'] != 'instacart' or row['retailer_key'] != 'schnucks':
+                        continue
+                elif product_provider(row['retailer_key']) == 'xbyte':
                     continue
                 stores.append({**safe_store(row, zip_code),
                     'selection_id': 'northfork:' + row['provider'] + ':' + str(row['identifier']),
                     'source_provider': 'northfork', 'source_kind': 'live',
-                    'product_provider': product_provider(row['retailer_key']),
+                    'product_provider': 'northfork',
                     'checkout_provider': 'northfork', 'requested_zip': zip_code,
                     'store_branch_verified': False})
             if payload.get('pagination_truncated'):
@@ -124,6 +127,16 @@ class StoreSelection:
 
     def selected(self, zip_code, selection_id):
         selection_retailer(selection_id)
+        # A shopper may explicitly start a separate search at a checkout shop.
+        # Never reinterpret an X-Byte selection as a Northfork product.
+        if selection_id.startswith('northfork:instacart:'):
+            shops, errors, _ = self._discover_northfork(zip_code, checkout_schnucks=True)
+            matches = [shop for shop in shops if shop['selection_id'] == selection_id]
+            if errors:
+                raise ConnectorError(errors[0]['code'], 'Could not verify the checkout shop.')
+            if len(matches) != 1:
+                raise ConnectorError('store_not_found', 'Choose a unique Schnucks shop for this ZIP.')
+            return matches[0]
         result = self.discover(zip_code)
         store = next((s for s in result['stores'] if s['selection_id'] == selection_id), None)
         if store is None:
@@ -148,9 +161,10 @@ class StoreSelection:
                 'items': [{**item, 'selected_store_id': selection_id} for item in result['items']]}
 
     def _northfork_products(self, zip_code, queries, store, location):
+        schnucks = store['retailer_key'] == 'schnucks'
         try:
             response = self.client_factory().resolve(
-                store, [{'name': q} for q in queries], substitute_count=20)
+                store, [{'name': q} for q in queries], substitute_count=2 if schnucks else 20)
         except CheckoutError as error:
             raise ConnectorError(error.code, error.message) from None
         data = response.get('data') if isinstance(response, dict) else None
@@ -195,6 +209,8 @@ class StoreSelection:
                     continue
                 item_id = hashlib.sha256(json.dumps([store['selection_id'], str(external_id)]).encode()).hexdigest()[:24]
                 unit = product.get('unit_of_order')
+                if schnucks and (unit != 'pce' or not str(external_id).isascii() or not str(external_id).isdigit()):
+                    continue
                 items[(query, item_id)] = {'id': item_id, 'name': product['name'],
                     'brand': product.get('brand'), 'size': ' '.join(str(product[k]) for k in ('size', 'unit_of_size') if product.get(k) is not None),
                     'price': float(cents / 100), 'currency': 'USD', 'query': query,
@@ -214,7 +230,7 @@ class StoreSelection:
                  status='ok')
         return {'items': list(items.values()), 'source_provider': 'northfork',
             'location': {'requested_zip': zip_code, 'observed_zip': None, 'verified': False,
-                         'context_id': request_context_id(location), 'store_branch_verified': True,
+                         'context_id': request_context_id(location), 'store_branch_verified': not schnucks,
                          'delivery_serviceability_verified': False},
             'warnings': ['Northfork ingredient matches require shopper review. Delivery eligibility is checked by the retailer.'],
             'retailers': [{'id': store['retailer_key'], 'name': store['name'], 'products_returned': len(items)}]}
