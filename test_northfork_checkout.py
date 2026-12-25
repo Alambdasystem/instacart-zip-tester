@@ -54,6 +54,38 @@ class NorthforkCheckoutTests(unittest.TestCase):
             {'id': 'xbyte-milk', 'name': 'Whole Milk', 'brand': 'Schnucks', 'size': '1 gal',
              'retailer': 'schnucks', 'source_provider': 'xbyte', 'upc': '00001234567890', 'price': 3.99}]}
 
+    def test_lookup_rechecks_shop_id_and_gtin(self):
+        client = NorthforkClient('fixture')
+        shop = dict(identifier='23440', retailer_key='schnucks', provider='instacart')
+        gtin = '00072730211100'
+        match = dict(product=dict(provider='instacart', sku='1234'))
+        exact = dict(external_id='1234', upc='072730211100')
+        with patch.object(client, '_request', side_effect=[
+                {'data': []}, {'data': [match, dict(product=dict(provider='walmart', sku='99'))]},
+                {'data': [exact, dict(exact, upc='00041318550269'), dict(exact, external_id='99')]}]) as fetch:
+            self.assertEqual(client.exact_products(shop, [gtin]), [exact])
+            self.assertEqual(fetch.call_args_list[0].kwargs['params']['upc'], gtin + ',072730211100')
+            self.assertEqual(fetch.call_args_list[1].args, ('/api/product/lookup',))
+            self.assertEqual(fetch.call_args_list[1].kwargs['params']['barcode'], gtin)
+            self.assertEqual(fetch.call_args.kwargs['params'], dict(
+                provider='instacart', store_identifier='23440', external_product_ids='1234', in_stock='true'))
+
+    def test_no_lookup_for_matched_gtin_or_other_chain(self):
+        client = NorthforkClient('fixture')
+        shop = dict(identifier='23440', retailer_key='schnucks', provider='instacart')
+        with patch.object(client, '_request', return_value={'data':[dict(upc='072730211100')]}) as fetch:
+            client.exact_products(shop, ['00072730211100'])
+            client.exact_products(dict(shop, retailer_key='other'), ['00041318550269'])
+            self.assertEqual(fetch.call_count, 2)
+
+    def test_empty_lookup_cannot_start_push(self):
+        client = NorthforkClient('fixture')
+        shop = dict(identifier='23440', retailer_key='schnucks', provider='instacart')
+        with patch.object(client, '_request', return_value={'data':[]}) as fetch:
+            self.assertEqual(client.exact_products(shop, ['00072730211100']), [])
+            self.assertEqual(fetch.call_count, 3)
+            self.assertEqual(fetch.call_args.kwargs['params']['barcode'], '072730211100')
+
     def test_prairie_farms_exact_store_and_quantity(self):
         self.client.store_id = '23440'
         self.search['location']['requested_zip'] = '63131'

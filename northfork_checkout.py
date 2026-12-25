@@ -55,7 +55,7 @@ class NorthforkClient:
         self.api_key = api_key or _key()
 
     def _request(self, path, params=None, body=None, allow_cart_redirect=False):
-        if path not in ('/api/stores', '/api/smart-cart/ingredients/resolve', '/api/carts/push', '/api/discovery/products'):
+        if path not in ('/api/stores', '/api/smart-cart/ingredients/resolve', '/api/carts/push', '/api/discovery/products', '/api/product/lookup'):
             raise CheckoutError('unsupported_operation', 'Northfork operation is not supported.', 422)
         if path == '/api/carts/push' and not allow_cart_redirect:
             raise CheckoutError('unsupported_operation', 'Cart handoff is not allowed for this request.', 422)
@@ -100,7 +100,7 @@ class NorthforkClient:
                 emit('provider_error',**log_context,status='invalid_provider_response',upstream_status=status,
                      duration_ms=round((time.monotonic()-started)*1000))
                 raise CheckoutError('invalid_provider_response', 'Northfork returned invalid JSON.', 502) from None
-            if path == '/api/discovery/products' and isinstance(payload, list):
+            if path in ('/api/discovery/products', '/api/product/lookup') and isinstance(payload, list):
                 payload = {'data': payload}
             if not isinstance(payload, dict):
                 emit('provider_error',**log_context,status='invalid_provider_response',upstream_status=status,
@@ -180,13 +180,60 @@ class NorthforkClient:
 
     def exact_products(self, store, codes):
         # Discovery accepts comma-separated UPCs and scopes them to one shop.
+        schnucks = store.get('retailer_key') == 'schnucks' and store.get('provider') == 'instacart'
+        variants = dict.fromkeys(codes)
+        if schnucks:
+            for code in codes:
+                if len(code) == 14 and code.startswith('00'):
+                    variants[code[2:]] = None
         data = self._request('/api/discovery/products', params={
             'store_identifier': str(store['identifier']), 'provider': store['provider'],
-            'upc': ','.join(codes), 'in_stock': 'true'
+            'upc': ','.join(variants), 'in_stock': 'true'
         }).get('data')
         if not isinstance(data, list):
             raise CheckoutError('invalid_provider_response', 'Invalid shop product list.', 502)
-        return data
+        if not schnucks:
+            return data
+        present = {barcode(row).zfill(14) for row in data if isinstance(row, dict) and barcode(row)}
+        missing = [code for code in codes if code.zfill(14) not in present]
+        if not missing:
+            return data
+        # Bound extra calls under the app's 24-second resolve timeout. Never
+        # forward lookup SKUs directly to the cart. Recheck shop and barcode.
+        token = deadline.begin(min(8, deadline.remaining()))
+        try:
+            ids = {}
+            for code in missing[:3]:
+                matches = self._request('/api/product/lookup', params={'barcode': code}).get('data')
+                if matches == [] and len(code) == 14 and code.startswith('00'):
+                    matches = self._request('/api/product/lookup', params={'barcode': code[2:]}).get('data')
+                if not isinstance(matches, list):
+                    raise CheckoutError('invalid_provider_response', 'Invalid barcode lookup.', 502)
+                for match in matches:
+                    product = match.get('product') if isinstance(match, dict) else None
+                    if not isinstance(product, dict) or product.get('provider') != store['provider']:
+                        continue
+                    sku = product.get('sku') or match.get('sku')
+                    if isinstance(sku, str) and re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', sku):
+                        ids.setdefault(sku, set()).add(code.zfill(14))
+            emit('checkout_barcode_lookup', line_count=len(missing), item_count=len(ids))
+            if not ids:
+                return data
+            rows = self._request('/api/discovery/products', params={
+                'store_identifier': str(store['identifier']), 'provider': store['provider'],
+                'external_product_ids': ','.join(list(ids)[:20]), 'in_stock': 'true'
+            }).get('data')
+            if not isinstance(rows, list):
+                raise CheckoutError('invalid_provider_response', 'Invalid shop products.', 502)
+            return data + [row for row in rows if isinstance(row, dict) and barcode(row)
+                           and barcode(row).zfill(14) in ids.get(str(row.get('external_id')), ())]
+        except CheckoutError as error:
+            if not data:
+                raise
+            emit('checkout_lookup_incomplete', error_code=error.code)
+            return data
+        finally:
+            deadline.reset(token)
 
     def resolve(self, store, ingredients, substitute_count=DEFAULT_SUBSTITUTE_COUNT):
         if type(substitute_count) is not int or not 0 <= substitute_count <= MAX_SUBSTITUTE_COUNT:
