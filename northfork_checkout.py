@@ -211,7 +211,16 @@ class NorthforkClient:
                     raise CheckoutError('invalid_provider_response', 'Invalid barcode lookup.', 502)
                 for match in matches:
                     product = match.get('product') if isinstance(match, dict) else None
-                    if not isinstance(product, dict) or product.get('provider') != store['provider']:
+                    if not isinstance(match, dict):
+                        continue
+                    product = product if isinstance(product, dict) else {}
+                    def catalog_tag(value):
+                        return value.lower() if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9 _-]{1,50}', value) else 'unknown'
+                    provider = catalog_tag(product.get('provider'))
+                    chain = catalog_tag(match.get('retailer'))
+                    emit('checkout_lookup_catalog', provider=provider, retailer=chain,
+                         status='sku_present' if product.get('sku') or match.get('sku') else 'no_sku')
+                    if provider != store['provider'] and not (chain == 'schnucks' and provider in ('unknown', 'schnucks')):
                         continue
                     sku = product.get('sku') or match.get('sku')
                     if isinstance(sku, str) and re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', sku):

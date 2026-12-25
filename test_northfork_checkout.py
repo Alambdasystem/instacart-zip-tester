@@ -70,6 +70,14 @@ class NorthforkCheckoutTests(unittest.TestCase):
             self.assertEqual(fetch.call_args.kwargs['params'], dict(
                 provider='instacart', store_identifier='23440', external_product_ids='1234', in_stock='true'))
 
+    def test_chain_sku_requires_shop_recheck(self):
+        client = NorthforkClient('fixture')
+        shop = dict(identifier='23440', retailer_key='schnucks', provider='instacart')
+        with patch.object(client, '_request', side_effect=[
+                {'data': []}, {'data': [dict(retailer='Schnucks', sku='1234')]}, {'data': []}]) as fetch:
+            self.assertEqual(client.exact_products(shop, ['00072730211100']), [])
+            self.assertEqual(fetch.call_args.kwargs['params']['external_product_ids'], '1234')
+
     def test_no_lookup_for_matched_gtin_or_other_chain(self):
         client = NorthforkClient('fixture')
         shop = dict(identifier='23440', retailer_key='schnucks', provider='instacart')
