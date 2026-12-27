@@ -265,3 +265,38 @@ class NorthforkCheckoutTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class ShopSearchTests(unittest.TestCase):
+    def test_shop_discovery_cannot_substitute_similar_products(self):
+        from northfork_checkout import exact_instacart_lines
+        client = NorthforkClient('fixture')
+        shop = dict(identifier='23440', retailer_key='schnucks', provider='instacart')
+        source = dict(name='Sugardale - Thick Sliced Bacon (16 Oz)', brand='Sugardale',
+                      size='16.0 OZ', upc='00001234567890')
+        exact = dict(external_id='shop-item', upc='001234567890', in_stock=True,
+                     meta=dict(title='Thick Sliced Bacon', brand_name='Sugardale'),
+                     size=dict(size=16, unit_name='oz'))
+        def resolve(hits):
+            with patch.object(client, 'exact_products', return_value=[]), patch.object(
+                    client, '_request', return_value={'data': hits}) as fetch:
+                result = exact_instacart_lines(client, shop, [{'item': source}])
+                fetch.assert_called_once()
+                params = fetch.call_args.kwargs['params']
+                self.assertEqual(params['store_identifier'], '23440')
+                self.assertEqual(params['search_query'], 'sugardale thick sliced bacon')
+                return result[0]['products']
+        wrong = [dict(exact, upc=None), dict(exact, upc='00001234567891'),
+                 dict(exact, store_identifier='123'), dict(exact, provider='walmart'),
+                 dict(exact, size=dict(size=12, unit_name='oz')), dict(exact, in_stock=False),
+                 dict(exact, meta=dict(title='Maple Bacon',brand_name='Sugardale'))]
+        self.assertEqual(resolve(wrong), [])
+        self.assertEqual(resolve([exact, dict(exact, external_id='ambiguous')]), [])
+        self.assertEqual(resolve(wrong+[exact])[0]['external_id'], 'shop-item')
+
+    def test_fourth_missing_barcode_is_checked(self):
+        client = NorthforkClient('fixture')
+        shop = dict(identifier='23440', retailer_key='schnucks', provider='instacart')
+        with patch.object(client, '_request', return_value={'data': []}) as fetch:
+            codes = ['12345678900'+str(i) for i in range(4)]
+            self.assertEqual(client.exact_products(shop, codes), [])
+            self.assertEqual(fetch.call_args.kwargs['params']['barcode'], codes[-1])

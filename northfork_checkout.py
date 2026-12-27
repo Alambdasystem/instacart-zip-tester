@@ -203,7 +203,9 @@ class NorthforkClient:
         token = deadline.begin(min(8, deadline.remaining()))
         try:
             ids = {}
-            for code in missing[:3]:
+            for code in missing:
+                if deadline.remaining() < 0.5:
+                    break
                 matches = self._request('/api/product/lookup', params={'barcode': code}).get('data')
                 if matches == [] and len(code) == 14 and code.startswith('00'):
                     matches = self._request('/api/product/lookup', params={'barcode': code[2:]}).get('data')
@@ -237,12 +239,21 @@ class NorthforkClient:
             return data + [row for row in rows if isinstance(row, dict) and barcode(row)
                            and barcode(row).zfill(14) in ids.get(str(row.get('external_id')), ())]
         except CheckoutError as error:
-            if not data:
+            if not data and error.code != 'provider_timeout':
                 raise
             emit('checkout_lookup_incomplete', error_code=error.code)
             return data
         finally:
             deadline.reset(token)
+
+    def shop_search(self, store, query):
+        rows = self._request('/api/discovery/products', params={
+            'store_identifier': str(store['identifier']), 'provider': store['provider'],
+            'search_query': query, 'limit': 50, 'offset': 0, 'in_stock': 'true',
+        }).get('data')
+        if not isinstance(rows, list):
+            raise CheckoutError('invalid_provider_response', 'Invalid shop search.', 502)
+        return [r for r in rows if isinstance(r, dict)]
 
     def resolve(self, store, ingredients, substitute_count=DEFAULT_SUBSTITUTE_COUNT):
         if type(substitute_count) is not int or not 0 <= substitute_count <= MAX_SUBSTITUTE_COUNT:
@@ -363,6 +374,36 @@ def exact_instacart_lines(client, store, chosen):
                                    price=price.get('price') if isinstance(price, dict) else None)
         return list(found.values()) if len(found) == 1 else []
 
+    # Some shop catalogs return no hits for UPC filters. Keywords only
+    # retrieve candidates. The very same identity rules still govern checkout.
+    if store.get('retailer_key') == 'schnucks' and store.get('provider') == 'instacart' and hasattr(client, 'shop_search'):
+        token = deadline.begin(min(7, deadline.remaining()))
+        tried = set()
+        try:
+            for line in chosen:
+                item = line['item']
+                code = barcode(item)
+                if not code or matches(item):
+                    continue
+                name = re.sub(r'\s*\([^()]*\d[^()]*\)\s*$', '', item['name'])
+                query = words(name)[:100].strip()
+                if not query or query in tried:
+                    continue
+                if deadline.remaining() < 0.5 or len(tried) >= 6:
+                    break
+                tried.add(query)
+                try:
+                    hits = client.shop_search(store, query)
+                except CheckoutError as error:
+                    emit('checkout_shop_search_incomplete', error_code=error.code)
+                    continue
+                coded = [r for r in hits if barcode(r)]
+                same = [r for r in coded if barcode(r).zfill(14) == code.zfill(14)]
+                rows.extend(coded)
+                emit('checkout_shop_search', raw_record_count=len(hits), record_count=len(coded),
+                     matched_count=len(same), item_count=len(matches(item)))
+        finally:
+            deadline.reset(token)
     return [{'products': matches(line['item'])} for line in chosen]
 
 
