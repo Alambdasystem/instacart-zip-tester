@@ -34,7 +34,7 @@ def _credentials():
 
 
 def _sanitize_upstream(value):
-    """Never return the upstream diagnostic URL, which includes the API key."""
+    """Never return the upstream diagnostic URL, which may include legacy credentials."""
     if isinstance(value, dict):
         return {key: _sanitize_upstream(item) for key, item in value.items()
                 if str(key).lower().replace("_", "") not in {"requesturl", "requestsurl"}}
@@ -134,8 +134,9 @@ def _fetch(path, params):
     key = _credentials()
     if not key:
         raise RestaurantAPIError(503, "provider_not_configured", "Restaurant search is not configured.")
-    query = urlencode({"apikey": key, **params})
+    query = urlencode(params)
     request = Request(f"{UPSTREAM}/{path}?{query}", headers={"Accept": "*/*", "User-Agent": "Mozilla/5.0 (compatible; AlambdaRestaurantAPI/1.0)"})
+    request.add_unredirected_header("X-API-Key", key)
     try:
         with urlopen(request, timeout=20) as response:
             raw = response.read(5_000_001)

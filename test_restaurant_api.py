@@ -36,6 +36,11 @@ class RestaurantAPITests(unittest.TestCase):
         urlopen.return_value = Response(payload)
         result = api.search("ubereats", "burgers", "63131", "1")
         urlopen.assert_called_once()
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.get_header("X-api-key"), "test-secret")
+        self.assertNotIn("test-secret", request.full_url)
+        self.assertNotIn("apikey=", request.full_url.lower())
+        self.assertNotIn("X-api-key", request.headers)
         self.assertEqual(result["provider"], "ubereats")
         self.assertEqual(result["data"]["response"]["results"][0]["Restaurant Name"], "Sample")
         self.assertNotIn("requests_url", result["data"]["request_log"])
@@ -79,6 +84,11 @@ class RestaurantAPITests(unittest.TestCase):
         result = api.menu("ubereats", url)
         self.assertEqual(result["data"], payload)
         self.assertEqual(result["restaurant_url"], url)
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.get_header("X-api-key"), "test-secret")
+        self.assertNotIn("test-secret", request.full_url)
+        self.assertNotIn("apikey=", request.full_url.lower())
+        self.assertNotIn("X-api-key", request.headers)
         self.assertIn("Restaurant_Url=", urlopen.call_args.args[0].full_url)
 
     def test_rejects_provider_mismatched_menu_url(self):
