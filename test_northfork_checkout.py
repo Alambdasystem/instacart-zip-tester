@@ -313,3 +313,16 @@ class ShopSearchTests(unittest.TestCase):
             result=shop_review_options(client,shop,'Prairie Farms - Whole Milk (128 Oz)')
             self.assertEqual([p['external_id'] for p in result], ['123'])
             self.assertNotIn('gtin',result[0])
+
+    def test_shop_review_orders_gallon_first_without_inventing_brand_or_barcode(self):
+        from store_selection import shop_review_options
+        shop = dict(identifier='23440', retailer_key='schnucks', provider='instacart')
+        client = NorthforkClient('fixture')
+        rows = [dict(external_id=str(i+1), in_stock=True, meta=dict(title='Prairie Farms Whole Milk',brand_name='na'),
+                     price=dict(price=699,order_type='pce'),size=dict(size=n,unit_name='gal'))
+                for i,n in enumerate([0.5,1.0])]
+        with patch.object(client,'shop_search',return_value=rows):
+            result=shop_review_options(client,shop,'Prairie Farms - Whole Milk (128 Oz)')
+            self.assertEqual([p['size'] for p in result],['1','0.5'])
+            self.assertEqual(result[0]['name'],'Prairie Farms Whole Milk')
+            self.assertIsNone(result[0]['brand'])

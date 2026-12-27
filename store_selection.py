@@ -52,17 +52,31 @@ def shop_review_options(client, store, query):
         sku, title, amount = hit.get('external_id'), meta.get('title'), pack.get('size')
         if (not re.fullmatch(r'[0-9]+', str(sku)) or not isinstance(title, str) or not title.strip()
                 or type(amount) not in (float, int) or not 0 < amount < 100000
-                or not pack.get('unit_name') or price.get('order_type') != 'pce'
+                or not isinstance(pack.get('unit_name'), str) or not pack['unit_name'] or price.get('order_type') != 'pce'
                 or type(price.get('price')) is not int or price['price'] <= 0):
             continue
-        brand = meta.get('brand_name') or ''
+        brand = meta.get('brand_name')
+        if not isinstance(brand, str) or brand.strip().lower() in ('na', 'n/a', 'unknown'):
+            brand = ''
         label = title if not brand or title.lower().startswith(brand.lower()) else brand + ' ' + title
         if not set(terms).issubset(re.findall(r'\w+', label.lower())):
             continue
-        choices.append(dict(external_id=str(sku), name=label, brand=brand, size=amount,
+        choices.append(dict(external_id=str(sku), name=label, brand=brand or None, size=f'{amount:g}',
                             unit_of_size=pack['unit_name'], unit_of_order='pce', price=price['price'],
                             currency_code='USD', in_stock=True, pdp_url=hit.get('pdp_url')))
     emit('checkout_shop_review', raw_record_count=len(hits), item_count=len(choices))
+    # Prefer the requested pack for review. A matching size never implies
+    # barcode identity. X-Byte describes fluid milk gallons as 128 oz.
+    wanted = re.search(r'\((\d+(?:\.\d+)?)\s*(fl oz|oz|count|ct|gal)\)$', query.strip(), re.I)
+    if wanted:
+        def pack(amount, unit):
+            value = Decimal(amount)
+            unit = unit.lower()
+            if 'milk' in terms and unit in ('gal', 'fl oz', 'oz'):
+                return ('milk', value * 128 if unit == 'gal' else value)
+            return ('count' if unit in ('ct', 'pcs', 'count') else unit, value)
+        target = pack(*wanted.groups())
+        choices.sort(key=lambda p: pack(p['size'], p['unit_of_size']) != target)
     return choices
 
 
