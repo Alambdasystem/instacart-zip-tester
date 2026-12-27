@@ -246,10 +246,11 @@ class NorthforkClient:
         finally:
             deadline.reset(token)
 
-    def shop_search(self, store, query):
+    def shop_search(self, store, query, *, product_url=None):
         rows = self._request('/api/discovery/products', params={
             'store_identifier': str(store['identifier']), 'provider': store['provider'],
-            'search_query': query, 'limit': 50, 'offset': 0, 'in_stock': 'true',
+            **({'pdp_url': product_url} if product_url else {'search_query': query}),
+            'limit': 50, 'offset': 0, 'in_stock': 'true',
         }).get('data')
         if not isinstance(rows, list):
             raise CheckoutError('invalid_provider_response', 'Invalid shop search.', 502)
@@ -393,7 +394,12 @@ def exact_instacart_lines(client, store, chosen):
                     break
                 tried.add(query)
                 try:
-                    hits = client.shop_search(store, query)
+                    url = item.get('url')
+                    if isinstance(url, str) and re.fullmatch(r'https://(?:www\.)?schnucks\.com/products/[0-9]+/[\w-]+', url):
+                        hits = client.shop_search(store, query, product_url=url)
+                        hits = [r for r in hits if r.get('pdp_url') == url]
+                    else:
+                        hits = client.shop_search(store, query)
                 except CheckoutError as error:
                     emit('checkout_shop_search_incomplete', error_code=error.code)
                     continue

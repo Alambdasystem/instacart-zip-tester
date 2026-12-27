@@ -300,3 +300,16 @@ class ShopSearchTests(unittest.TestCase):
             codes = ['12345678900'+str(i) for i in range(4)]
             self.assertEqual(client.exact_products(shop, codes), [])
             self.assertEqual(fetch.call_args.kwargs['params']['barcode'], codes[-1])
+
+    def test_manual_choices_require_shop_pack_and_requested_product(self):
+        from store_selection import shop_review_options
+        shop = dict(identifier='23440', retailer_key='schnucks', provider='instacart')
+        client = NorthforkClient('fixture')
+        row = dict(external_id='123', in_stock=True, meta=dict(title='Whole Milk', brand_name='Prairie Farms'),
+                   price=dict(price=605,order_type='pce'),size=dict(size=128,unit_name='fl oz'))
+        with patch.object(client, 'shop_search', return_value=[row, dict(row,store_identifier='123'),
+                dict(row, in_stock=False),dict(row,meta=dict(title='Whole Milk',brand_name='Other')),
+                dict(row, price=dict(price=100,order_type='lb'))]):
+            result=shop_review_options(client,shop,'Prairie Farms - Whole Milk (128 Oz)')
+            self.assertEqual([p['external_id'] for p in result], ['123'])
+            self.assertNotIn('gtin',result[0])

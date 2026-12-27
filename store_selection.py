@@ -1,5 +1,7 @@
 """Combined store selection with explicit supplier routing and provenance."""
 import hashlib
+import re
+import deadline
 import contextvars
 import json
 import threading
@@ -29,6 +31,39 @@ def selection_retailer(selection_id):
     if parts[0] == 'xbyte' and not chain_name(parts[1]):
         raise ValueError('Unknown Xbyte store directory.')
     return parts[1] if parts[1] != 'instacart' else None
+
+
+def shop_review_options(client, store, query):
+    """Packaged shop products for an explicit choice, never a UPC mapping."""
+    text = re.sub(r'\s*\([^()]*\d[^()]*\)\s*$', '', query)
+    terms = re.findall(r'\w+', text.lower())
+    if not terms:
+        return []
+    hits = client.shop_search(store, ' '.join(terms)[:100])
+    choices = []
+    for hit in hits:
+        if (hit.get('in_stock') is not True or
+                hit.get('provider', store['provider']) != store['provider'] or
+                str(hit.get('store_identifier', store['identifier'])) != str(store['identifier'])):
+            continue
+        meta, pack, price = (hit.get(k) for k in ('meta', 'size', 'price'))
+        if not all(isinstance(obj, dict) for obj in (meta, pack, price)):
+            continue
+        sku, title, amount = hit.get('external_id'), meta.get('title'), pack.get('size')
+        if (not re.fullmatch(r'[0-9]+', str(sku)) or not isinstance(title, str) or not title.strip()
+                or type(amount) not in (float, int) or not 0 < amount < 100000
+                or not pack.get('unit_name') or price.get('order_type') != 'pce'
+                or type(price.get('price')) is not int or price['price'] <= 0):
+            continue
+        brand = meta.get('brand_name') or ''
+        label = title if not brand or title.lower().startswith(brand.lower()) else brand + ' ' + title
+        if not set(terms).issubset(re.findall(r'\w+', label.lower())):
+            continue
+        choices.append(dict(external_id=str(sku), name=label, brand=brand, size=amount,
+                            unit_of_size=pack['unit_name'], unit_of_order='pce', price=price['price'],
+                            currency_code='USD', in_stock=True, pdp_url=hit.get('pdp_url')))
+    emit('checkout_shop_review', raw_record_count=len(hits), item_count=len(choices))
+    return choices
 
 
 class StoreSelection:
@@ -163,7 +198,8 @@ class StoreSelection:
     def _northfork_products(self, zip_code, queries, store, location):
         schnucks = store['retailer_key'] == 'schnucks'
         try:
-            response = self.client_factory().resolve(
+            client = self.client_factory()
+            response = client.resolve(
                 store, [{'name': q} for q in queries], substitute_count=2 if schnucks else 20)
         except CheckoutError as error:
             raise ConnectorError(error.code, error.message) from None
@@ -177,6 +213,25 @@ class StoreSelection:
         ingredients = data.get('ingredients')
         if not isinstance(ingredients, list) or len(ingredients) != len(queries):
             raise ConnectorError('connector_error', 'Northfork returned an incomplete product response.')
+        # Only supplement the explicit Schnucks alternatives screen. Retain
+        # ingredient results if keyword discovery is slow or unavailable.
+        if schnucks and store['provider'] == 'instacart' and isinstance(client, NorthforkClient):
+            token = deadline.begin(min(8, deadline.remaining()))
+            try:
+                for query, ingredient in zip(queries, ingredients):
+                    if deadline.remaining() < 0.5:
+                        break
+                    if not isinstance(ingredient, dict) or not isinstance(ingredient.get('products'), list):
+                        continue
+                    try:
+                        extra = shop_review_options(client, store, query)
+                    except CheckoutError as error:
+                        emit('checkout_review_incomplete', error_code=error.code)
+                        continue
+                    existing = {str(p.get('external_id')) for p in ingredient['products'] if isinstance(p, dict)}
+                    ingredient['products'] = [p for p in extra if p['external_id'] not in existing] + ingredient['products']
+            finally:
+                deadline.reset(token)
         items = {}
         for query, ingredient in zip(queries, ingredients):
             if not isinstance(ingredient, dict) or not isinstance(ingredient.get('products'), list):
