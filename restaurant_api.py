@@ -152,7 +152,9 @@ def _fetch(path, params):
             and "keyword" in message.casefold()
             and any(term in message.casefold() for term in ("not found", "not supported", "invalid"))
         )
-        status = "unsupported_keyword" if keyword_not_found else "provider_http_error"
+        zip_not_found = (path == "restaurant_list" and exc.code == 400 and message
+                         and re.search(r"zip\s*code.*not found", message, re.I))
+        status = "unsupported_zip" if zip_not_found else "unsupported_keyword" if keyword_not_found else "provider_http_error"
         emit(
             "restaurant_provider_error",
             provider=chain,
@@ -160,6 +162,11 @@ def _fetch(path, params):
             upstream_status=exc.code,
             upstream_request_id=upstream_request_id,
         )
+        if zip_not_found:
+            raise RestaurantAPIError(
+                404, "unsupported_zip", "Restaurant listings are unavailable for this ZIP. Try another ZIP.",
+                upstream_status=exc.code, upstream_request_id=upstream_request_id,
+            ) from exc
         if keyword_not_found:
             raise RestaurantAPIError(
                 422, "unsupported_keyword",

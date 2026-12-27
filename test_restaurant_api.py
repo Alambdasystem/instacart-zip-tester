@@ -133,6 +133,14 @@ class RestaurantAPITests(unittest.TestCase):
         self.assertNotIn("test-secret", str(raised.exception))
         self.assertNotIn("leaked", raised.exception.upstream_message)
 
+    @patch.object(api, "urlopen")
+    def test_missing_zip_distinct_from_keyword_or_provider_outage(self, urlopen):
+        body = json.dumps({"response": [{"error": "Zipcode '63139' not found for Chain 'Ubereats'."}]}).encode()
+        urlopen.side_effect = HTTPError(api.UPSTREAM, 400, "Bad Request", {}, io.BytesIO(body))
+        with self.assertRaises(api.RestaurantAPIError) as raised:
+            api.search("ubereats", "burger", "63139")
+        self.assertEqual((raised.exception.http_status, raised.exception.code), (404, "unsupported_zip"))
+
     @patch.object(api, "emit")
     @patch.object(api, "urlopen")
     def test_keyword_not_found_is_a_clear_422_with_vendor_reference(self, urlopen, emit):
